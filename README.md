@@ -389,4 +389,4 @@ All requests are proxied via `http://localhost:8080`:
 
 ## License
 
-This project is developed for KL University campus food management. All rights reserved.
+This project is licensed under the GNU General Public License v3.0. See the [LICENSE](LICENSE) file for details.
