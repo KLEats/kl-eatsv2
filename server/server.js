@@ -20,9 +20,58 @@ const app = express();
 // Import payment handlers early so we can wire webhook before parsers
 const { handlePaymentResponse, cashfreeWebhook } = require('./Controller/User/orderController');
 
+const { getOrSetBufferCache } = require('./Config/redis');
+const CANTEEN_IMAGE_MIME = {
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
+  '.gif': 'image/gif',
+  '.svg': 'image/svg+xml',
+};
+
+// Serve canteen profile images through Redis binary cache (instead of HTTP caching)
+app.get('/images/canteens/:filename', async (req, res) => {
+  const safeName = path.basename(String(req.params.filename || ''));
+  if (!safeName || safeName !== req.params.filename) {
+    return res.status(400).end();
+  }
+
+  const absPath = path.join(__dirname, 'public/images/canteens', safeName);
+  const ext = path.extname(safeName).toLowerCase();
+  const contentType = CANTEEN_IMAGE_MIME[ext] || 'application/octet-stream';
+
+  try {
+    const { buffer, cacheStatus } = await getOrSetBufferCache(
+      `image:canteen:${safeName}`,
+      3600,
+      async () => {
+        try {
+          return await fs.promises.readFile(absPath);
+        } catch (err) {
+          if (err && err.code === 'ENOENT') return null;
+          throw err;
+        }
+      }
+    );
+
+    if (!buffer) {
+      return res.status(404).end();
+    }
+
+    res.setHeader('Content-Type', contentType);
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('X-Cache', `REDIS-${cacheStatus}`);
+    return res.status(200).send(buffer);
+  } catch (err) {
+    console.error('Error serving cached canteen image:', err);
+    return res.status(500).end();
+  }
+});
+
 // Middleware
 app.use(express.static(path.join(__dirname, 'public')));
-app.use('/images', express.static(path.join(__dirname, 'public/images')));
+app.use('/images', express.static(path.join(__dirname, 'public/images'), { etag: false, lastModified: false }));
 // Cashfree webhook MUST receive raw body for signature verification; register before JSON parsers
 app.post('/cashfree/webhook', express.raw({ type: '*/*' }), cashfreeWebhook);
 app.use(bodyParser.json());

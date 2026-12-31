@@ -1,6 +1,8 @@
 // Standardized API client for the canteen vendor portal
 
 export const TOKEN_KEY = 'authToken';
+export const PROFILE_CACHE_KEY = 'kleats:canteen-profile';
+export const DEFAULT_CANTEEN_PLACEHOLDER = '/KL-eats.png';
 
 /**
  * Normalizes a base URL to an origin without trailing slash or trailing `/api`.
@@ -35,8 +37,25 @@ export function storeToken(token) {
   localStorage.setItem(TOKEN_KEY, token);
 }
 
+export function resolveImageUrl(path = '', fallback = DEFAULT_CANTEEN_PLACEHOLDER) {
+  if (!path) return fallback;
+  const clean = String(path).trim().replace(/^\/+(https?:\/\/)/i, '$1');
+  if (!clean) return fallback;
+  if (/^https?:\/\//i.test(clean) || clean.startsWith('data:')) return clean;
+  if (clean.startsWith('/images/')) return buildApiUrl(clean);
+  if (clean.startsWith('/')) return clean;
+  return buildApiUrl(clean);
+}
+
+export function clearProfileCache() {
+  try {
+    localStorage.removeItem(PROFILE_CACHE_KEY);
+  } catch {}
+}
+
 export function clearToken() {
   localStorage.removeItem(TOKEN_KEY);
+  clearProfileCache();
 }
 
 export function getAuthHeaders(token) {

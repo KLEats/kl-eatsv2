@@ -14,7 +14,15 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import SearchBar from "@/components/search-bar"
 import { Button } from "@/components/ui/button"
 import { toast } from "@/hooks/use-toast"
-import { apiFetch, API_BASE_URL, API_ENDPOINTS, getToken } from "@/lib/api"
+import {
+  apiFetch,
+  API_BASE_URL,
+  API_ENDPOINTS,
+  DEFAULT_CANTEEN_PLACEHOLDER,
+  fetchCanteenDetailsCached,
+  getToken,
+  resolveImageUrl,
+} from "@/lib/api"
 import {
   AlertDialog,
   AlertDialogAction,
@@ -170,19 +178,19 @@ export default function CanteenPage() {
       setLoading(true)
       setError(null)
       try {
-        const [dJson, cJson, iJson] = await Promise.all([
-          apiFetch<ApiResponse<CanteenDetails>>(API_ENDPOINTS.CANTEEN_DETAILS(canteenId), { auth: false, cache: "no-store" }),
+        const [dData, cJson, iJson] = await Promise.all([
+          fetchCanteenDetailsCached<CanteenDetails>(canteenId),
           apiFetch<ApiResponse<Category[]>>(API_ENDPOINTS.CANTEEN_CATEGORIES(canteenId), { auth: false, cache: "no-store" }),
           apiFetch<ItemsResponse>(
             `${API_ENDPOINTS.ITEMS}?canteen_id=${encodeURIComponent(canteenId)}&offset=0&limit=${encodeURIComponent(String(PAGE_LIMIT))}`,
             { auth: false, cache: "no-store" },
           ),
         ])
-        if (dJson.code !== 1 || !dJson.data) throw new Error(dJson.message || "Failed details fetch")
+        if (!dData) throw new Error("Failed details fetch")
         if (cJson.code !== 1 || !Array.isArray(cJson.data)) throw new Error(cJson.message || "Failed categories fetch")
         if (iJson.code !== 1 || !Array.isArray(iJson.data)) throw new Error(iJson.message || "Failed items fetch")
         if (mounted) {
-          setDetails(dJson.data)
+          setDetails(dData)
           setCategories(cJson.data)
           const firstPage = iJson.data.filter((it) => it.canteenId === canteenIdNum)
           setItemsAll(firstPage)
@@ -259,10 +267,8 @@ export default function CanteenPage() {
   const baseUrl = API_BASE_URL
 
   const posterSrc = useMemo(() => {
-    if (!details?.poster) return "/placeholder.svg"
-    if (details.poster.startsWith("http://") || details.poster.startsWith("https://")) return details.poster
-    return `${baseUrl}${details.poster.startsWith("/") ? details.poster : `/${details.poster}`}`
-  }, [details, baseUrl])
+    return resolveImageUrl(details?.poster, DEFAULT_CANTEEN_PLACEHOLDER)
+  }, [details])
 
   const isStoreLive = details?.isOpen !== false
   const openBadge = useMemo(() => {
@@ -583,7 +589,15 @@ export default function CanteenPage() {
         <Link href="/canteens" className="absolute left-4 top-4 z-10 rounded-full bg-background/80 p-2">
           <ArrowLeft className="h-5 w-5" />
         </Link>
-        <Image src={posterSrc} alt={details.CanteenName} fill className="object-cover" />
+        <Image
+          src={posterSrc}
+          alt={details.CanteenName}
+          fill
+          className="object-cover"
+          onError={(e) => {
+            e.currentTarget.src = DEFAULT_CANTEEN_PLACEHOLDER
+          }}
+        />
       </div>
 
       <div className="container px-4 py-6">

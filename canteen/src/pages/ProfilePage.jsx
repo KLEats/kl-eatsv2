@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import Layout from '../components/Layout';
 import { fetchCanteenProfile, updateCanteenProfile, resetCanteenPassword, uploadCanteenPhoto } from '../api/profile';
+import { resolveImageUrl, DEFAULT_CANTEEN_PLACEHOLDER } from '../api/client';
 
 // --- Icons ---
 const UserIcon = () => (
@@ -108,11 +109,11 @@ export default function ProfilePage({ onLogout, navigateTo, currentPage }) {
 
   const fileInputRef = useRef(null);
 
-  const loadProfile = async () => {
+  const loadProfile = async ({ force = false } = {}) => {
     setLoading(true);
     setErrorMsg('');
     try {
-      const data = await fetchCanteenProfile();
+      const data = await fetchCanteenProfile({ force });
       setProfile(data);
       setCanteenName(data.CanteenName || '');
       setEmail(data.email || '');
@@ -166,13 +167,13 @@ export default function ProfilePage({ onLogout, navigateTo, currentPage }) {
         isOpen,
         upiId,
         fromTime,
-        ToTime,
+        ToTime: toTime,
         telegramId: String(telegramId || '').trim(),
         telegramOrderNotify: Boolean(telegramOrderNotify),
         packingCharge: Math.max(0, Number(packingCharge) || 0)
       });
       showToast('Profile information updated successfully!');
-      await loadProfile();
+      await loadProfile({ force: true });
     } catch (err) {
       showToast(err.message || 'Failed to update profile.', true);
     } finally {
@@ -190,7 +191,7 @@ export default function ProfilePage({ onLogout, navigateTo, currentPage }) {
         telegramOrderNotify: Boolean(telegramOrderNotify)
       });
       showToast('Telegram notification settings saved successfully!');
-      await loadProfile();
+      await loadProfile({ force: true });
     } catch (err) {
       showToast(err.message || 'Failed to update Telegram settings.', true);
     } finally {
@@ -242,7 +243,7 @@ export default function ProfilePage({ onLogout, navigateTo, currentPage }) {
       const res = await uploadCanteenPhoto(formData);
       setPosterUrl(res.poster);
       showToast('Canteen photo uploaded successfully!');
-      loadProfile();
+      await loadProfile({ force: true });
     } catch (err) {
       showToast(err.message || 'Failed to upload photo.', true);
     } finally {
@@ -256,62 +257,66 @@ export default function ProfilePage({ onLogout, navigateTo, currentPage }) {
       navigateTo={navigateTo}
       currentPage={currentPage}
     >
-      <div className="max-w-6xl mx-auto space-y-6 pb-12">
+      <div className="max-w-6xl mx-auto space-y-4 sm:space-y-6 pb-8 sm:pb-12">
         {/* Alerts */}
         {successMsg && (
-          <div className="flex items-center gap-3 p-4 bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-xl shadow-sm text-sm animate-fade-in">
-            <CheckCircleIcon />
-            <span className="font-semibold">{successMsg}</span>
+          <div className="flex items-start sm:items-center gap-2.5 sm:gap-3 p-3 sm:p-4 bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-xl shadow-sm text-xs sm:text-sm animate-fade-in">
+            <span className="flex-shrink-0"><CheckCircleIcon /></span>
+            <span className="font-semibold break-words">{successMsg}</span>
           </div>
         )}
         {errorMsg && (
-          <div className="flex items-center gap-3 p-4 bg-red-50 border border-red-200 text-red-800 rounded-xl shadow-sm text-sm animate-fade-in">
-            <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5 text-red-500" viewBox="0 0 20 20" fill="currentColor">
+          <div className="flex items-start sm:items-center gap-2.5 sm:gap-3 p-3 sm:p-4 bg-red-50 border border-red-200 text-red-800 rounded-xl shadow-sm text-xs sm:text-sm animate-fade-in">
+            <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5 text-red-500 flex-shrink-0" viewBox="0 0 20 20" fill="currentColor">
               <path fillRule="evenodd" d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-7 4a1 1 0 11-2 0 1 1 0 012 0zm-1-9a1 1 0 00-1 1v4a1 1 0 102 0V6a1 1 0 00-1-1z" clipRule="evenodd" />
             </svg>
-            <span className="font-semibold">{errorMsg}</span>
+            <span className="font-semibold break-words">{errorMsg}</span>
           </div>
         )}
 
         {/* --- Canteen Profile Hero Card --- */}
         <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
           {/* Cover Photo / Banner */}
-          <div className="relative h-44 sm:h-52 bg-gradient-to-r from-red-600 via-rose-600 to-amber-500">
+          <div className="relative h-32 sm:h-52 bg-gradient-to-r from-red-600 via-rose-600 to-amber-500">
             {posterUrl && (
               <img
-                src={posterUrl}
+                src={resolveImageUrl(posterUrl, DEFAULT_CANTEEN_PLACEHOLDER)}
                 alt={canteenName || 'Canteen'}
                 className="w-full h-full object-cover opacity-60 mix-blend-overlay"
-                onError={(e) => { e.target.style.display = 'none'; }}
+                onError={(e) => { e.currentTarget.style.display = 'none'; }}
               />
             )}
             <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-black/20 to-transparent" />
 
             {/* Quick Live Badge in Cover */}
-            <div className="absolute top-4 right-4 flex items-center gap-2">
-              <span className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold uppercase tracking-wider shadow-md backdrop-blur-md ${
+            <div className="absolute top-3 right-3 sm:top-4 sm:right-4 flex items-center gap-2">
+              <span className={`inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1 rounded-full text-[10px] sm:text-xs font-bold uppercase tracking-wider shadow-md backdrop-blur-md ${
                 isOpen ? 'bg-emerald-500/90 text-white' : 'bg-red-500/90 text-white'
               }`}>
-                <span className={`w-2 h-2 rounded-full ${isOpen ? 'bg-white animate-pulse' : 'bg-white'}`} />
-                {isOpen ? 'Store Active (Open)' : 'Paused / Closed'}
+                <span className={`w-1.5 h-1.5 sm:w-2 sm:h-2 rounded-full ${isOpen ? 'bg-white animate-pulse' : 'bg-white'}`} />
+                <span className="sm:hidden">{isOpen ? 'Open' : 'Closed'}</span>
+                <span className="hidden sm:inline">{isOpen ? 'Store Active (Open)' : 'Paused / Closed'}</span>
               </span>
             </div>
           </div>
 
           {/* Profile Header Bar */}
-          <div className="px-6 pb-6 pt-0 relative flex flex-col sm:flex-row sm:items-end justify-between gap-4 -mt-16 sm:-mt-14">
-            <div className="flex items-end gap-4">
+          <div className="px-4 sm:px-6 pb-4 sm:pb-6 pt-0 relative flex flex-col sm:flex-row sm:items-end justify-between gap-4 -mt-10 sm:-mt-14">
+            <div className="flex flex-col sm:flex-row sm:items-end gap-3 sm:gap-4 min-w-0">
               {/* Photo Avatar with upload trigger */}
-              <div className="relative group flex-shrink-0">
-                <div className="w-24 h-24 sm:w-28 sm:h-28 rounded-2xl border-4 border-white shadow-xl overflow-hidden bg-gray-100">
+              <div className="relative group flex-shrink-0 self-start">
+                <div className="w-20 h-20 sm:w-28 sm:h-28 rounded-2xl border-4 border-white shadow-xl overflow-hidden bg-gray-100">
                   <img
-                    src={posterUrl || '/KL-eats.png'}
+                    src={resolveImageUrl(posterUrl, DEFAULT_CANTEEN_PLACEHOLDER)}
                     alt={canteenName || 'Canteen'}
                     className="w-full h-full object-cover"
-                    onError={(e) => { e.target.src = '/KL-eats.png'; }}
+                    onError={(e) => {
+                      e.currentTarget.onerror = null;
+                      e.currentTarget.src = DEFAULT_CANTEEN_PLACEHOLDER;
+                    }}
                   />
                   {photoUploading && (
-                    <div className="absolute inset-0 bg-black/60 flex items-center justify-center text-white text-xs font-semibold">
+                    <div className="absolute inset-0 bg-black/60 flex items-center justify-center text-white text-[11px] font-semibold">
                       Uploading...
                     </div>
                   )}
@@ -320,7 +325,7 @@ export default function ProfilePage({ onLogout, navigateTo, currentPage }) {
                   type="button"
                   onClick={() => fileInputRef.current?.click()}
                   title="Change Canteen Photo"
-                  className="absolute bottom-1 right-1 p-2 bg-red-600 hover:bg-red-700 text-white rounded-xl shadow-md transition-transform hover:scale-105"
+                  className="absolute -bottom-1 -right-1 sm:bottom-1 sm:right-1 p-1.5 sm:p-2 bg-red-600 hover:bg-red-700 text-white rounded-xl shadow-md transition-transform hover:scale-105"
                 >
                   <CameraIcon />
                 </button>
@@ -334,26 +339,28 @@ export default function ProfilePage({ onLogout, navigateTo, currentPage }) {
               </div>
 
               {/* Title & Metadata */}
-              <div className="pt-2 sm:pt-0">
-                <div className="flex items-center gap-2">
-                  <h1 className="text-xl sm:text-2xl font-black text-gray-900 leading-tight">
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h1 className="text-lg sm:text-2xl font-black text-gray-900 leading-tight break-words">
                     {canteenName || 'Canteen Profile'}
                   </h1>
-                  <span className="text-xs px-2 py-0.5 bg-gray-100 text-gray-600 font-mono rounded-md font-semibold">
+                  <span className="text-[11px] sm:text-xs px-2 py-0.5 bg-gray-100 text-gray-600 font-mono rounded-md font-semibold flex-shrink-0">
                     ID #{profile?.CanteenId || '1'}
                   </span>
                 </div>
-                <p className="text-xs sm:text-sm text-gray-500 font-medium flex items-center gap-1.5 mt-0.5">
-                  <LocationIcon />
-                  <span>{location || 'KL Campus'}</span>
+                <p className="text-xs sm:text-sm text-gray-500 font-medium flex flex-wrap items-center gap-x-1.5 gap-y-0.5 mt-1">
+                  <span className="inline-flex items-center gap-1 min-w-0">
+                    <LocationIcon />
+                    <span className="truncate">{location || 'KL Campus'}</span>
+                  </span>
                   <span className="text-gray-300">•</span>
-                  <span>@{profile?.username || 'canteen'}</span>
+                  <span className="truncate">@{profile?.username || 'canteen'}</span>
                 </p>
               </div>
             </div>
 
             {/* Quick Store Open/Close Toggle */}
-            <div className="flex items-center gap-3 bg-gray-50 border border-gray-200/80 px-4 py-2.5 rounded-xl self-start sm:self-end">
+            <div className="flex items-center justify-between sm:justify-start gap-3 bg-gray-50 border border-gray-200/80 px-3.5 sm:px-4 py-2.5 rounded-xl w-full sm:w-auto flex-shrink-0">
               <div>
                 <p className="text-xs font-bold text-gray-800">Accepting Orders</p>
                 <p className="text-[11px] text-gray-400">Toggle live ordering</p>
@@ -381,23 +388,24 @@ export default function ProfilePage({ onLogout, navigateTo, currentPage }) {
           </div>
 
           {/* Navigation Tabs */}
-          <div className="border-t border-gray-100 px-6 flex items-center gap-2 sm:gap-6 overflow-x-auto">
+          <div className="border-t border-gray-100 px-3 sm:px-6 flex items-center gap-1 sm:gap-6 overflow-x-auto no-scrollbar">
             {[
-              { id: 'general', label: 'General & Contact', icon: <UserIcon /> },
-              { id: 'telegram', label: 'Telegram Bot Alerts', icon: <TelegramIcon /> },
-              { id: 'security', label: 'Password Reset', icon: <KeyIcon /> },
+              { id: 'general', label: 'General & Contact', shortLabel: 'General', icon: <UserIcon /> },
+              { id: 'telegram', label: 'Telegram Bot Alerts', shortLabel: 'Telegram', icon: <TelegramIcon /> },
+              { id: 'security', label: 'Password Reset', shortLabel: 'Security', icon: <KeyIcon /> },
             ].map((tab) => (
               <button
                 key={tab.id}
                 onClick={() => setActiveTab(tab.id)}
-                className={`flex items-center gap-2 py-3.5 px-3 border-b-2 font-semibold text-xs sm:text-sm whitespace-nowrap transition-colors ${
+                className={`flex-1 sm:flex-none flex items-center justify-center sm:justify-start gap-1.5 sm:gap-2 py-3 sm:py-3.5 px-2.5 sm:px-3 border-b-2 font-semibold text-xs sm:text-sm whitespace-nowrap transition-colors ${
                   activeTab === tab.id
                     ? 'border-red-600 text-red-600'
                     : 'border-transparent text-gray-500 hover:text-gray-800'
                 }`}
               >
-                {tab.icon}
-                <span>{tab.label}</span>
+                <span className="flex-shrink-0">{tab.icon}</span>
+                <span className="sm:hidden">{tab.shortLabel}</span>
+                <span className="hidden sm:inline">{tab.label}</span>
               </button>
             ))}
           </div>
@@ -405,14 +413,14 @@ export default function ProfilePage({ onLogout, navigateTo, currentPage }) {
 
         {/* --- TAB 1: General & Contact Details --- */}
         {activeTab === 'general' && (
-          <form onSubmit={handleSaveProfile} className="space-y-6">
-            <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-6 sm:p-8">
-              <div className="border-b border-gray-100 pb-4 mb-6">
+          <form onSubmit={handleSaveProfile} className="space-y-4 sm:space-y-6">
+            <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-4 sm:p-8">
+              <div className="border-b border-gray-100 pb-3 sm:pb-4 mb-4 sm:mb-6">
                 <h2 className="text-base font-bold text-gray-900">Canteen Information & Contact</h2>
                 <p className="text-xs text-gray-500">Contact details shown to students and administrative staff</p>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 sm:gap-5">
                 {/* Canteen Name */}
                 <div>
                   <label className="block text-xs font-bold text-gray-700 uppercase tracking-wider mb-1.5">
@@ -563,12 +571,12 @@ export default function ProfilePage({ onLogout, navigateTo, currentPage }) {
                 </div>
 
                 {/* Operating Hours Shortcut Notice */}
-                <div className="flex items-center justify-between p-3.5 bg-gray-50 border border-gray-200/80 rounded-xl">
-                  <div className="flex items-center gap-2.5">
-                    <div className="p-1.5 rounded-lg bg-red-100 text-red-600">
+                <div className="sm:col-span-2 flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 bg-gray-50 border border-gray-200/80 rounded-xl">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="p-1.5 rounded-lg bg-red-100 text-red-600 flex-shrink-0">
                       <ClockIcon />
                     </div>
-                    <div>
+                    <div className="min-w-0">
                       <p className="text-xs font-bold text-gray-800">Operating Hours & Schedule</p>
                       <p className="text-[11px] text-gray-500">Currently set to {fromTime} - {toTime}</p>
                     </div>
@@ -576,7 +584,7 @@ export default function ProfilePage({ onLogout, navigateTo, currentPage }) {
                   <button
                     type="button"
                     onClick={() => navigateTo('timings')}
-                    className="px-3 py-1.5 bg-white hover:bg-gray-100 text-red-600 text-xs font-bold rounded-lg border border-red-200 shadow-sm transition"
+                    className="w-full sm:w-auto px-3 py-2 sm:py-1.5 bg-white hover:bg-gray-100 text-red-600 text-xs font-bold rounded-lg border border-red-200 shadow-sm transition flex-shrink-0"
                   >
                     Change Hours →
                   </button>
@@ -588,18 +596,18 @@ export default function ProfilePage({ onLogout, navigateTo, currentPage }) {
                 <label className="block text-xs font-bold text-gray-700 uppercase tracking-wider mb-1.5">
                   Poster / Photo Direct Image URL
                 </label>
-                <div className="flex gap-2">
+                <div className="flex flex-col sm:flex-row gap-2">
                   <input
                     type="text"
                     value={posterUrl}
                     onChange={(e) => setPosterUrl(e.target.value)}
                     placeholder="https://... or /images/canteens/..."
-                    className="flex-1 px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-sm font-mono text-gray-900 focus:bg-white focus:border-red-500 focus:ring-2 focus:ring-red-100 outline-none transition"
+                    className="flex-1 min-w-0 px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-sm font-mono text-gray-900 focus:bg-white focus:border-red-500 focus:ring-2 focus:ring-red-100 outline-none transition"
                   />
                   <button
                     type="button"
                     onClick={() => fileInputRef.current?.click()}
-                    className="px-4 py-2.5 bg-gray-100 hover:bg-gray-200 text-gray-700 text-xs font-bold rounded-xl transition"
+                    className="w-full sm:w-auto px-4 py-2.5 bg-gray-100 hover:bg-gray-200 text-gray-700 text-xs font-bold rounded-xl transition flex-shrink-0"
                   >
                     Upload File
                   </button>
@@ -612,7 +620,7 @@ export default function ProfilePage({ onLogout, navigateTo, currentPage }) {
               <button
                 type="submit"
                 disabled={saving}
-                className="px-6 py-2.5 bg-red-600 hover:bg-red-700 text-white rounded-xl font-bold text-sm shadow-md shadow-red-200 transition-all hover:scale-[1.01] active:scale-[0.99] disabled:opacity-50"
+                className="w-full sm:w-auto px-6 py-3 sm:py-2.5 bg-red-600 hover:bg-red-700 text-white rounded-xl font-bold text-sm shadow-md shadow-red-200 transition-all hover:scale-[1.01] active:scale-[0.99] disabled:opacity-50"
               >
                 {saving ? 'Saving...' : 'Save General Details'}
               </button>
@@ -622,9 +630,9 @@ export default function ProfilePage({ onLogout, navigateTo, currentPage }) {
 
         {/* --- TAB 2: Telegram Bot Alerts & Orders --- */}
         {activeTab === 'telegram' && (
-          <form onSubmit={handleSaveTelegram} className="space-y-6">
-            <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-6 sm:p-8">
-              <div className="border-b border-gray-100 pb-4 mb-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <form onSubmit={handleSaveTelegram} className="space-y-4 sm:space-y-6">
+            <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-4 sm:p-8">
+              <div className="border-b border-gray-100 pb-4 mb-5 sm:mb-6 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div>
                   <div className="flex items-center gap-2">
                     <TelegramIcon />
@@ -636,7 +644,7 @@ export default function ProfilePage({ onLogout, navigateTo, currentPage }) {
                 </div>
 
                 {/* Status indicator */}
-                <span className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold ${
+                <span className={`self-start sm:self-auto inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold flex-shrink-0 ${
                   telegramOrderNotify
                     ? 'bg-sky-50 text-sky-700 border border-sky-200'
                     : 'bg-amber-50 text-amber-700 border border-amber-200'
@@ -647,8 +655,8 @@ export default function ProfilePage({ onLogout, navigateTo, currentPage }) {
               </div>
 
               {/* Opt-in Toggle */}
-              <div className="bg-sky-50/60 border border-sky-100 rounded-2xl p-5 mb-6 flex items-center justify-between gap-4">
-                <div>
+              <div className="bg-sky-50/60 border border-sky-100 rounded-2xl p-4 sm:p-5 mb-5 sm:mb-6 flex items-center justify-between gap-3 sm:gap-4">
+                <div className="min-w-0">
                   <h3 className="text-sm font-bold text-gray-900">Receive New Orders on Telegram</h3>
                   <p className="text-xs text-gray-600 mt-0.5 max-w-xl">
                     When enabled, every confirmed and paid student order will immediately notify your designated Telegram Chat ID(s).
@@ -688,7 +696,7 @@ export default function ProfilePage({ onLogout, navigateTo, currentPage }) {
                 </div>
 
                 {/* Helpful Instruction Box */}
-                <div className="bg-gray-50 rounded-xl p-4 border border-gray-200/60 text-xs text-gray-600 space-y-2">
+                <div className="bg-gray-50 rounded-xl p-3.5 sm:p-4 border border-gray-200/60 text-xs text-gray-600 space-y-2 break-words">
                   <p className="font-bold text-gray-800 flex items-center gap-1.5">
                     <span>💡</span> How to find your Telegram Chat ID:
                   </p>
@@ -707,7 +715,7 @@ export default function ProfilePage({ onLogout, navigateTo, currentPage }) {
               <button
                 type="submit"
                 disabled={saving}
-                className="px-6 py-2.5 bg-sky-600 hover:bg-sky-700 text-white rounded-xl font-bold text-sm shadow-md shadow-sky-200 transition-all hover:scale-[1.01] active:scale-[0.99] disabled:opacity-50"
+                className="w-full sm:w-auto px-6 py-3 sm:py-2.5 bg-sky-600 hover:bg-sky-700 text-white rounded-xl font-bold text-sm shadow-md shadow-sky-200 transition-all hover:scale-[1.01] active:scale-[0.99] disabled:opacity-50"
               >
                 {saving ? 'Saving...' : 'Save Telegram Settings'}
               </button>
@@ -717,14 +725,14 @@ export default function ProfilePage({ onLogout, navigateTo, currentPage }) {
 
         {/* --- TAB 3: Security & Password Reset --- */}
         {activeTab === 'security' && (
-          <form onSubmit={handlePasswordReset} className="space-y-6">
-            <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-6 sm:p-8">
-              <div className="border-b border-gray-100 pb-4 mb-6">
+          <form onSubmit={handlePasswordReset} className="space-y-4 sm:space-y-6">
+            <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-4 sm:p-8">
+              <div className="border-b border-gray-100 pb-3 sm:pb-4 mb-5 sm:mb-6">
                 <h2 className="text-base font-bold text-gray-900">Change Canteen Account Password</h2>
                 <p className="text-xs text-gray-500">Your password is encrypted with bcrypt and stored securely in MySQL</p>
               </div>
 
-              <div className="max-w-md space-y-4">
+              <div className="w-full max-w-md space-y-4">
                 {/* Current Password */}
                 <div>
                   <label className="block text-xs font-bold text-gray-700 uppercase tracking-wider mb-1.5">
@@ -801,7 +809,7 @@ export default function ProfilePage({ onLogout, navigateTo, currentPage }) {
               <button
                 type="submit"
                 disabled={saving}
-                className="px-6 py-2.5 bg-gray-900 hover:bg-black text-white rounded-xl font-bold text-sm shadow-md transition-all hover:scale-[1.01] active:scale-[0.99] disabled:opacity-50"
+                className="w-full sm:w-auto px-6 py-3 sm:py-2.5 bg-gray-900 hover:bg-black text-white rounded-xl font-bold text-sm shadow-md transition-all hover:scale-[1.01] active:scale-[0.99] disabled:opacity-50"
               >
                 {saving ? 'Updating Password...' : 'Reset Password'}
               </button>

@@ -12,7 +12,7 @@ import { useRouter } from "next/navigation"
 // Backend-powered search; no local service needed
 import { motion, AnimatePresence } from "framer-motion"
 import Image from "next/image"
-import { apiFetch, API_BASE_URL, API_ENDPOINTS, getToken } from "@/lib/api"
+import { apiFetch, API_BASE_URL, API_ENDPOINTS, fetchCanteenDetailsCached, getToken } from "@/lib/api"
 
 interface SearchBarProps {
   value?: string
@@ -101,8 +101,8 @@ export default function SearchBar({
             await Promise.all(
               toFetch.map(async (id) => {
                 try {
-                  const j = await apiFetch(API_ENDPOINTS.CANTEEN_DETAILS(id), { auth: false, cache: "no-store" })
-                  const name = j?.data?.CanteenName || `Canteen ${id}`
+                  const data = await fetchCanteenDetailsCached<{ CanteenName?: string }>(id)
+                  const name = data?.CanteenName || `Canteen ${id}`
                   entries.push([id, name])
                 } catch {
                   entries.push([id, `Canteen ${id}`])

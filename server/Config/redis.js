@@ -126,9 +126,47 @@ async function invalidatePattern(pattern) {
   }
 }
 
+/**
+ * Binary cache-aside helper for images/files stored in Redis (no HTTP caching needed).
+ * Returns `{ buffer, cacheStatus }` where cacheStatus is 'HIT', 'MISS', or 'BYPASS'.
+ */
+async function getOrSetBufferCache(key, ttlSeconds, fetchFn, maxBytes = 5 * 1024 * 1024) {
+  if (redis && isRedisConnected) {
+    try {
+      const cached = await redis.getBuffer(key);
+      if (cached && cached.length > 0) {
+        return { buffer: cached, cacheStatus: 'HIT' };
+      }
+    } catch (err) {
+      console.warn(`[Redis] GETBUFFER failed for key "${key}":`, err.message);
+    }
+  }
+
+  const freshBuffer = await fetchFn();
+  if (!freshBuffer) {
+    return { buffer: null, cacheStatus: 'MISS' };
+  }
+
+  if (redis && isRedisConnected && Buffer.isBuffer(freshBuffer) && freshBuffer.length <= maxBytes) {
+    try {
+      if (ttlSeconds > 0) {
+        await redis.set(key, freshBuffer, 'EX', ttlSeconds);
+      } else {
+        await redis.set(key, freshBuffer);
+      }
+    } catch (err) {
+      console.warn(`[Redis] SET buffer failed for key "${key}":`, err.message);
+    }
+    return { buffer: freshBuffer, cacheStatus: 'MISS' };
+  }
+
+  return { buffer: freshBuffer, cacheStatus: 'BYPASS' };
+}
+
 module.exports = {
   redis,
   getOrSetCache,
+  getOrSetBufferCache,
   invalidateCache,
   invalidatePattern,
   isCacheActive: () => isRedisConnected,

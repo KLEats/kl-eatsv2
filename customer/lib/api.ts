@@ -242,3 +242,129 @@ export const handleApiError = (error: any): ApiError => {
   }
   return new ApiError(error?.message || "Unknown error occurred")
 }
+
+// ============================================================================
+// Image URL resolution & cached canteen fetchers (minimizes duplicate requests)
+// ============================================================================
+
+export const DEFAULT_CANTEEN_PLACEHOLDER = "/placeholder.svg"
+const CANTEENS_CACHE_KEY = "kleats:canteens:all"
+const CANTEEN_DETAIL_CACHE_PREFIX = "kleats:canteen:detail:"
+const CANTEEN_CACHE_TTL_MS = 5 * 60 * 1000 // 5 minutes
+
+let canteensMemoryCache: { data: any[]; ts: number } | null = null
+let canteensInFlight: Promise<any[]> | null = null
+const canteenDetailMemoryCache = new Map<string, { data: any; ts: number }>()
+const canteenDetailInFlight = new Map<string, Promise<any>>()
+
+export function resolveImageUrl(path?: string | null, fallback = DEFAULT_CANTEEN_PLACEHOLDER): string {
+  if (!path) return fallback
+  const clean = String(path).trim().replace(/^\/+(https?:\/\/)/i, "$1")
+  if (!clean) return fallback
+  if (/^https?:\/\//i.test(clean) || clean.startsWith("data:")) return clean
+  if (clean.startsWith("/images/")) return buildApiUrl(clean)
+  if (clean.startsWith("/")) return clean
+  return buildApiUrl(clean)
+}
+
+function readSessionCache<T>(key: string, ttlMs = CANTEEN_CACHE_TTL_MS): T | null {
+  if (typeof window === "undefined") return null
+  try {
+    const raw = sessionStorage.getItem(key)
+    if (!raw) return null
+    const parsed = JSON.parse(raw)
+    if (parsed && "data" in parsed && typeof parsed.ts === "number" && Date.now() - parsed.ts < ttlMs) {
+      return parsed.data as T
+    }
+  } catch {}
+  return null
+}
+
+function writeSessionCache(key: string, data: any): void {
+  if (typeof window === "undefined") return
+  try {
+    sessionStorage.setItem(key, JSON.stringify({ data, ts: Date.now() }))
+  } catch {}
+}
+
+export async function fetchCanteensCached<T = any>(forceRefresh = false): Promise<T[]> {
+  if (!forceRefresh) {
+    if (canteensMemoryCache && Date.now() - canteensMemoryCache.ts < CANTEEN_CACHE_TTL_MS) {
+      return canteensMemoryCache.data as T[]
+    }
+    const stored = readSessionCache<T[]>(CANTEENS_CACHE_KEY)
+    if (stored && Array.isArray(stored)) {
+      canteensMemoryCache = { data: stored, ts: Date.now() }
+      return stored
+    }
+    if (canteensInFlight) {
+      return canteensInFlight as Promise<T[]>
+    }
+  }
+
+  canteensInFlight = apiFetch<ApiResponse<T[]>>(API_ENDPOINTS.CANTEENS, { auth: false })
+    .then((json) => {
+      if (json?.code !== 1 || !Array.isArray(json.data)) {
+        throw new ApiError(json?.message || "Failed to fetch canteens")
+      }
+      canteensMemoryCache = { data: json.data, ts: Date.now() }
+      writeSessionCache(CANTEENS_CACHE_KEY, json.data)
+      return json.data
+    })
+    .finally(() => {
+      canteensInFlight = null
+    })
+
+  return canteensInFlight as Promise<T[]>
+}
+
+export async function fetchCanteenDetailsCached<T = any>(
+  canteenId: string | number,
+  forceRefresh = false,
+): Promise<T> {
+  const key = String(canteenId)
+  if (!forceRefresh) {
+    const mem = canteenDetailMemoryCache.get(key)
+    if (mem && Date.now() - mem.ts < CANTEEN_CACHE_TTL_MS) {
+      return mem.data as T
+    }
+    const stored = readSessionCache<T>(`${CANTEEN_DETAIL_CACHE_PREFIX}${key}`)
+    if (stored) {
+      canteenDetailMemoryCache.set(key, { data: stored, ts: Date.now() })
+      return stored
+    }
+    const inflight = canteenDetailInFlight.get(key)
+    if (inflight) return inflight as Promise<T>
+  }
+
+  const req = apiFetch<ApiResponse<T>>(API_ENDPOINTS.CANTEEN_DETAILS(key), { auth: false })
+    .then((json) => {
+      if (json?.code !== 1 || !json.data) {
+        throw new ApiError(json?.message || "Failed to fetch canteen details")
+      }
+      canteenDetailMemoryCache.set(key, { data: json.data, ts: Date.now() })
+      writeSessionCache(`${CANTEEN_DETAIL_CACHE_PREFIX}${key}`, json.data)
+      return json.data
+    })
+    .finally(() => {
+      canteenDetailInFlight.delete(key)
+    })
+
+  canteenDetailInFlight.set(key, req)
+  return req
+}
+
+export function invalidateCanteenCache(canteenId?: string | number): void {
+  canteensMemoryCache = null
+  if (typeof window !== "undefined") {
+    try {
+      sessionStorage.removeItem(CANTEENS_CACHE_KEY)
+      if (canteenId !== undefined) {
+        canteenDetailMemoryCache.delete(String(canteenId))
+        sessionStorage.removeItem(`${CANTEEN_DETAIL_CACHE_PREFIX}${canteenId}`)
+      } else {
+        canteenDetailMemoryCache.clear()
+      }
+    } catch {}
+  }
+}

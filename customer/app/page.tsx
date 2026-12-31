@@ -18,7 +18,7 @@ import { Badge } from "@/components/ui/badge"
 import Image from "next/image"
 import Link from "next/link"
 import SearchBar from "@/components/search-bar"
-import { apiFetch, API_ENDPOINTS } from "@/lib/api"
+import { DEFAULT_CANTEEN_PLACEHOLDER, fetchCanteensCached, resolveImageUrl } from "@/lib/api"
 import { isOpenNow, formatOperatingHours } from "@/lib/utils"
 import LockOverlay from "@/components/lock-overlay"
 import CartIcon from "@/components/cart-icon"
@@ -242,69 +242,23 @@ const POPULAR_ITEMS_PLACEHOLDERS: MenuItem[] = [
 ]
 
 // 5 Campus Canteens seeded in Database
-const SEEDED_CAMPUS_CANTEENS = [
-  {
-    canteenId: 1,
-    CanteenName: "KL Adda",
-    Location: "C-Block Ground Floor",
-    fromTime: "08:00",
-    ToTime: "22:00",
-    poster: "https://images.unsplash.com/photo-1554118811-1e0d58224f24?w=700&auto=format&fit=crop&q=80",
-  },
-  {
-    canteenId: 2,
-    CanteenName: "Naturals",
-    Location: "C-Block 3rd Floor",
-    fromTime: "08:30",
-    ToTime: "21:30",
-    poster: "https://images.unsplash.com/photo-1501339847302-ac426a4a7cbb?w=700&auto=format&fit=crop&q=80",
-  },
-  {
-    canteenId: 3,
-    CanteenName: "US Pizza",
-    Location: "F Block Ground Floor",
-    fromTime: "10:00",
-    ToTime: "22:00",
-    poster: "https://images.unsplash.com/photo-1555396273-367ea4eb4db5?w=700&auto=format&fit=crop&q=80",
-  },
-  {
-    canteenId: 4,
-    CanteenName: "Rice & Spice Restaurant",
-    Location: "E Block Ground Floor",
-    fromTime: "09:00",
-    ToTime: "21:30",
-    poster: "https://images.unsplash.com/photo-1552566626-52f8b828add9?w=700&auto=format&fit=crop&q=80",
-  },
-  {
-    canteenId: 5,
-    CanteenName: "KL Main Canteen",
-    Location: "Beside R Block",
-    fromTime: "07:30",
-    ToTime: "22:30",
-    poster: "https://images.unsplash.com/photo-1567521464027-f127ff144326?w=700&auto=format&fit=crop&q=80",
-  },
-]
-
-function resolveImageUrl(path?: string | null) {
-  if (!path) return "/placeholder.svg"
-  const clean = path.trim().replace(/^\/+(https?:\/\/)/i, "$1")
-  if (clean.startsWith("http://") || clean.startsWith("https://") || clean.startsWith("/")) return clean
-  const base = (process.env.NEXT_PUBLIC_API_URL || "").replace(/\/$/, "")
-  return `${base}/${clean}`
+type HomeCanteen = {
+  canteenId: number
+  CanteenName: string
+  Location?: string
+  fromTime?: string | null
+  ToTime?: string | null
+  poster?: string | null
+  isOpen?: boolean | number
 }
 
 export default function Home() {
-  const [isLoading, setIsLoading] = useState(() => {
-    if (typeof window !== "undefined") {
-      const hasLoadedBefore = sessionStorage.getItem("hasLoadedBefore")
-      return !hasLoadedBefore
-    }
-    return true
-  })
+  const [isLoading, setIsLoading] = useState(true)
   const [locked, setLocked] = useState<boolean>(false)
   const [searchQuery, setSearchQuery] = useState("")
 
-  const [canteens, setCanteens] = useState(SEEDED_CAMPUS_CANTEENS)
+  const [canteens, setCanteens] = useState<HomeCanteen[]>([])
+  const [canteensLoading, setCanteensLoading] = useState(true)
   const [categories] = useState<FoodCategoryPlaceholder[]>(UNIVERSITY_CATEGORIES)
   const [popularItems] = useState<MenuItem[]>(POPULAR_ITEMS_PLACEHOLDERS)
   const { isAuthenticated } = useAuth()
@@ -328,18 +282,18 @@ export default function Home() {
     return () => window.removeEventListener("resize", onResize)
   }, [])
 
-  // Fetch real campus canteens from backend database
+  // Fetch real campus canteens from backend database (cached in memory + sessionStorage)
   useEffect(() => {
     let mounted = true
     const loadCanteens = async () => {
       try {
-        const cJson = await apiFetch(API_ENDPOINTS.CANTEENS, { auth: false, cache: "no-store" })
-        if (cJson?.code === 1 && Array.isArray(cJson.data) && cJson.data.length > 0) {
-          const sorted = [...cJson.data].sort((a, b) => Number(a.canteenId) - Number(b.canteenId))
-          if (mounted) setCanteens(sorted)
-        }
+        const list = await fetchCanteensCached<HomeCanteen>()
+        const sorted = [...list].sort((a, b) => Number(a.canteenId) - Number(b.canteenId))
+        if (mounted) setCanteens(sorted)
       } catch (e) {
-        // Fall back gracefully
+        if (mounted) setCanteens([])
+      } finally {
+        if (mounted) setCanteensLoading(false)
       }
     }
     loadCanteens()
@@ -349,15 +303,20 @@ export default function Home() {
   }, [])
 
   useEffect(() => {
-    if (isLoading) {
-      sessionStorage.setItem("hasLoadedBefore", "true")
-      const timer = setTimeout(() => {
+    try {
+      const hasLoadedBefore = sessionStorage.getItem("hasLoadedBefore")
+      if (hasLoadedBefore) {
         setIsLoading(false)
-      }, 1000)
+        return
+      }
+      sessionStorage.setItem("hasLoadedBefore", "true")
+    } catch {}
+    const timer = setTimeout(() => {
+      setIsLoading(false)
+    }, 1000)
 
-      return () => clearTimeout(timer)
-    }
-  }, [isLoading])
+    return () => clearTimeout(timer)
+  }, [])
 
   // Helper to copy coupon codes
   const copyCoupon = async (code: string, id: number) => {
@@ -773,8 +732,19 @@ export default function Home() {
                 </Link>
               </div>
               <div className="flex gap-4 overflow-x-auto pb-2 no-scrollbar">
-                {canteens.map((canteen) => {
-                  const isLiveOpen = (canteen as any).isOpen !== false
+                {canteensLoading ? (
+                  Array.from({ length: 4 }).map((_, i) => (
+                    <div
+                      key={i}
+                      className="min-w-[300px] max-w-[300px] h-56 flex-shrink-0 rounded-xl bg-muted animate-pulse"
+                    />
+                  ))
+                ) : canteens.length === 0 ? (
+                  <div className="w-full py-8 text-center text-sm text-muted-foreground">
+                    No canteens available right now.
+                  </div>
+                ) : canteens.map((canteen) => {
+                  const isLiveOpen = canteen.isOpen !== false && canteen.isOpen !== 0
                   const timeStatus = isOpenNow(canteen.fromTime, canteen.ToTime)
                   const open = isLiveOpen && timeStatus !== false
                   const closed = !open
@@ -787,13 +757,16 @@ export default function Home() {
                       >
                         <Card className="overflow-hidden h-full border border-border/70 hover:border-primary/40 transition-colors">
                           <CardContent className="p-0">
-                            <div className="relative h-40">
+                            <div className="relative h-40 bg-muted">
                               <Image
-                                src={resolveImageUrl(canteen.poster)}
+                                src={resolveImageUrl(canteen.poster, DEFAULT_CANTEEN_PLACEHOLDER)}
                                 alt={canteen.CanteenName}
                                 fill
                                 className={`object-cover transition-transform duration-300 hover:scale-105 ${closed ? " grayscale opacity-70" : ""}`}
                                 sizes="300px"
+                                onError={(e) => {
+                                  e.currentTarget.src = DEFAULT_CANTEEN_PLACEHOLDER
+                                }}
                               />
                               <Badge className={`absolute right-2 top-2 shadow-md ${open === true ? "bg-emerald-600 text-white" : "bg-muted text-foreground"}`}>
                                 {!isLiveOpen ? "Paused" : open === true ? "Open Now" : "Closed"}

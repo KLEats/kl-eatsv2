@@ -1,5 +1,6 @@
 const db = require("../../Config/mysqlDb.js");
 const orderMailService = require("../../Services/orderMailService");
+const { invalidatePattern } = require("../../Config/redis");
 
 function safeParse(val) {
   try {
@@ -277,6 +278,12 @@ async function updateOrderStatus(req, res) {
         WHERE orderId = ? AND canteenId = ?`,
       [targetStatus, targetPaymentStatus, order.orderId, canteenId]
     );
+
+    // Invalidate cached user orders so status updates show immediately
+    await Promise.all([
+      invalidatePattern('user:orders:*'),
+      invalidatePattern('user:order:*'),
+    ]).catch(() => {});
 
     // Send customer delivery confirmation email
     if (targetPaymentStatus === 'DELIVERED' || String(targetStatus).toLowerCase() === 'completed' || String(targetStatus).toLowerCase() === 'delivered') {

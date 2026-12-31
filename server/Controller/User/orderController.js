@@ -7,6 +7,19 @@ const { json } = require("body-parser");
 const itemRepo=require('../../Services/itemsServices/itemsCRUD.js');
 const telegram = require('../../Services/telegram');
 const orderMailService = require('../../Services/orderMailService');
+const { getOrSetCache, invalidateCache, invalidatePattern } = require('../../Config/redis');
+
+async function invalidateUserOrderCaches(userId) {
+    const tasks = [invalidateCache('explore:items:popular')];
+    if (userId) {
+        tasks.push(invalidatePattern(`user:orders:${userId}:*`));
+        tasks.push(invalidatePattern(`user:order:${userId}:*`));
+    } else {
+        tasks.push(invalidatePattern('user:orders:*'));
+        tasks.push(invalidatePattern('user:order:*'));
+    }
+    await Promise.all(tasks).catch(() => {});
+}
 
 // FREECANE eligible categories (case-insensitive)
 const FREECANE_ELIGIBLE_CATEGORIES = new Set([
@@ -447,6 +460,7 @@ async function placeOrder(req, res) {
         };
 
         await conn.commit();
+        await invalidateUserOrderCaches(userId);
 
         return res.json(sessionResponse);
 
@@ -540,6 +554,7 @@ async function cashfreeWebhook(req, res) {
             if (orderDetails.length > 0) {
                 const { orderId: oid, userId, canteenId, items, orderType, deliveryTime, parcelPrice, coupons } = orderDetails[0];
                 clearRawCart(userId);
+                await invalidateUserOrderCaches(userId);
 
                 // Telegram notify (idempotent)
                 try {
@@ -642,6 +657,7 @@ async function handlePaymentResponse(req, res) {
             if (orderDetails.length > 0) {
                 const { userId } = orderDetails[0];
                 clearRawCart(userId);
+                await invalidateUserOrderCaches(userId);
                 orderMailService.sendOrderPlacedEmail(orderId).catch(err => {
                     console.error('[Mail] Failed to send order placed email from handlePaymentResponse:', err.message);
                 });
@@ -725,6 +741,7 @@ async function cashfreeVerify(req, res) {
             if (orderDetails.length > 0) {
                 const { orderId: oid, userId, canteenId, items, orderType, deliveryTime, parcelPrice, coupons } = orderDetails[0];
                 clearRawCart(userId);
+                await invalidateUserOrderCaches(userId);
 
                 // Telegram notify (idempotent, with optional force)
                 try {
@@ -803,89 +820,95 @@ async function getOrders(req, res) {
     const requestOffset = Number(req.query.offset) || 0;
     const limit = 7;
 
-    let conn;
     try {
-        conn = await db.getConnection();
-        const [rows] = await conn.query(`
-            SELECT o.orderId, o.transactionId, o.status, o.canteenId, o.orderTime, o.deliveryTime,
-                   o.userId, o.items, o.orderType, o.parcelPrice, o.paymentStatus,
-                   c.CanteenName AS canteenName, c.CanteenName, c.Location AS canteenLocation,
-                   COUNT(*) OVER() AS totalCount
-            FROM orders o
-            LEFT JOIN canteen c ON o.canteenId = c.CanteenId
-            WHERE o.userId = ? AND o.paymentStatus in ('REFUNDED','CHARGED','DELIVERED')
-            ORDER BY o.orderTime DESC
-            LIMIT ?, ?`,
-            [userId, requestOffset, limit]
-        );
-
-        const totalCount = rows.length ? rows[0].totalCount : 0;
-        const pagedOrders = rows.map(r => {
-            let parsedItems = [];
+        const payload = await getOrSetCache(`user:orders:${userId}:offset:${requestOffset}`, 60, async () => {
+            let conn;
             try {
-                const v = r.items;
-                if (v == null) {
-                    parsedItems = [];
-                } else if (Buffer.isBuffer(v)) {
-                    parsedItems = JSON.parse(v.toString('utf8'));
-                } else if (typeof v === 'string') {
-                    const s = v.trim();
-                    if (s.startsWith('{') || s.startsWith('[')) {
-                        parsedItems = JSON.parse(s);
+                conn = await db.getConnection();
+                const [rows] = await conn.query(`
+                    SELECT o.orderId, o.transactionId, o.status, o.canteenId, o.orderTime, o.deliveryTime,
+                           o.userId, o.items, o.orderType, o.parcelPrice, o.paymentStatus,
+                           c.CanteenName AS canteenName, c.CanteenName, c.Location AS canteenLocation,
+                           COUNT(*) OVER() AS totalCount
+                    FROM orders o
+                    LEFT JOIN canteen c ON o.canteenId = c.CanteenId
+                    WHERE o.userId = ? AND o.paymentStatus in ('REFUNDED','CHARGED','DELIVERED')
+                    ORDER BY o.orderTime DESC
+                    LIMIT ?, ?`,
+                    [userId, requestOffset, limit]
+                );
+
+                const totalCount = rows.length ? rows[0].totalCount : 0;
+                const pagedOrders = rows.map(r => {
+                    let parsedItems = [];
+                    try {
+                        const v = r.items;
+                        if (v == null) {
+                            parsedItems = [];
+                        } else if (Buffer.isBuffer(v)) {
+                            parsedItems = JSON.parse(v.toString('utf8'));
+                        } else if (typeof v === 'string') {
+                            const s = v.trim();
+                            if (s.startsWith('{') || s.startsWith('[')) {
+                                parsedItems = JSON.parse(s);
+                            }
+                        } else if (Array.isArray(v)) {
+                            parsedItems = v;
+                        } else if (typeof v === 'object') {
+                            parsedItems = v;
+                        }
+                    } catch (e) {
+                        console.warn('Failed to parse order items for order', r.orderId || r.transactionId, e.message);
+                        parsedItems = [];
                     }
-                } else if (Array.isArray(v)) {
-                    parsedItems = v;
-                } else if (typeof v === 'object') {
-                    parsedItems = v;
-                }
-            } catch (e) {
-                console.warn('Failed to parse order items for order', r.orderId || r.transactionId, e.message);
-                parsedItems = [];
-            }
-            return {
-                ...r,
-                canteenName: r.canteenName || r.CanteenName || (r.canteenId ? `Canteen #${r.canteenId}` : 'Campus Canteen'),
-                canteenLocation: r.canteenLocation || r.Location || '',
-                items: Array.isArray(parsedItems) ? parsedItems : []
-            };
-        });
+                    return {
+                        ...r,
+                        canteenName: r.canteenName || r.CanteenName || (r.canteenId ? `Canteen #${r.canteenId}` : 'Campus Canteen'),
+                        canteenLocation: r.canteenLocation || r.Location || '',
+                        items: Array.isArray(parsedItems) ? parsedItems : []
+                    };
+                });
 
-        const allItemIds = [...new Set(pagedOrders.flatMap(o => o.items.map(i => i.itemId || i.ItemId)).filter(Boolean))];
-        const itemMap = {};
-        if (allItemIds.length > 0) {
-            const dbItems = await itemRepo.getItemsByIds(allItemIds);
-            (dbItems || []).forEach(item => {
-                if (item && item.ItemId != null) {
-                    itemMap[item.ItemId] = item;
+                const allItemIds = [...new Set(pagedOrders.flatMap(o => o.items.map(i => i.itemId || i.ItemId)).filter(Boolean))];
+                const itemMap = {};
+                if (allItemIds.length > 0) {
+                    const dbItems = await itemRepo.getItemsByIds(allItemIds);
+                    (dbItems || []).forEach(item => {
+                        if (item && item.ItemId != null) {
+                            itemMap[item.ItemId] = item;
+                        }
+                    });
                 }
-            });
-        }
 
-        pagedOrders.forEach(order => {
-            order.items = order.items.map(i => {
-                const itemId = i.itemId || i.ItemId;
-                const details = itemMap[itemId] || {};
-                return {
-                    ...details,
-                    Price: i.price !== undefined ? i.price : details.Price,
-                    Quantity: i.quantity || i.qty || 1
+                pagedOrders.forEach(order => {
+                    order.items = order.items.map(i => {
+                        const itemId = i.itemId || i.ItemId;
+                        const details = itemMap[itemId] || {};
+                        return {
+                            ...details,
+                            Price: i.price !== undefined ? i.price : details.Price,
+                            Quantity: i.quantity || i.qty || 1
+                        };
+                    });
+                });
+
+                const meta = {
+                    totalCount,
+                    offset: requestOffset,
+                    limit,
+                    hasMore: (requestOffset + pagedOrders.length) < totalCount
                 };
-            });
+
+                return { meta, items: pagedOrders };
+            } finally {
+                if (conn) conn.release();
+            }
         });
 
-        const meta = {
-            totalCount,
-            offset: requestOffset,
-            limit,
-            hasMore: (requestOffset + pagedOrders.length) < totalCount
-        };
-
-        return res.json({ code: 1, data: { meta, items: pagedOrders } });
+        return res.json({ code: 1, data: payload });
     } catch (err) {
         console.error('Error in getOrders:', err);
         return res.status(500).json({ code: -1, message: 'Internal Server error.' });
-    } finally {
-        if (conn) conn.release();
     }
 }
 
@@ -897,124 +920,132 @@ async function getOrderDetailsById(req, res) {
         return res.status(400).json({ code: 0, message: "Order ID is required." });
     }
 
-    let conn;
     try {
-        conn = await db.getConnection();
-        const [rows] = await conn.query(`
-            SELECT o.orderId, o.transactionId, o.status, o.canteenId, o.orderTime, o.deliveryTime,
-                   o.userId, o.items, o.orderType, o.parcelPrice, o.paymentStatus, o.coupons,
-                   c.CanteenName, c.Location, c.poster AS canteenPoster
-            FROM orders o
-            LEFT JOIN canteen c ON o.canteenId = c.CanteenId
-            WHERE (o.orderId = ? OR o.transactionId = ?) AND o.userId = ?
-            LIMIT 1`,
-            [orderIdParam, orderIdParam, userId]
-        );
+        const data = await getOrSetCache(`user:order:${userId}:${orderIdParam}`, 60, async () => {
+            let conn;
+            try {
+                conn = await db.getConnection();
+                const [rows] = await conn.query(`
+                    SELECT o.orderId, o.transactionId, o.status, o.canteenId, o.orderTime, o.deliveryTime,
+                           o.userId, o.items, o.orderType, o.parcelPrice, o.paymentStatus, o.coupons,
+                           c.CanteenName, c.Location, c.poster AS canteenPoster
+                    FROM orders o
+                    LEFT JOIN canteen c ON o.canteenId = c.CanteenId
+                    WHERE (o.orderId = ? OR o.transactionId = ?) AND o.userId = ?
+                    LIMIT 1`,
+                    [orderIdParam, orderIdParam, userId]
+                );
 
-        if (!rows || rows.length === 0) {
+                if (!rows || rows.length === 0) {
+                    return null;
+                }
+
+                const rawOrder = rows[0];
+                let parsedItems = [];
+                try {
+                    const v = rawOrder.items;
+                    if (v == null) {
+                        parsedItems = [];
+                    } else if (Buffer.isBuffer(v)) {
+                        parsedItems = JSON.parse(v.toString('utf8'));
+                    } else if (typeof v === 'string') {
+                        const s = v.trim();
+                        if (s.startsWith('{') || s.startsWith('[')) {
+                            parsedItems = JSON.parse(s);
+                        }
+                    } else if (Array.isArray(v)) {
+                        parsedItems = v;
+                    } else if (typeof v === 'object') {
+                        parsedItems = v;
+                    }
+                } catch (e) {
+                    parsedItems = [];
+                }
+
+                const itemIds = parsedItems.map(i => i.itemId || i.ItemId || i.id).filter(Boolean);
+                const itemMap = {};
+                if (itemIds.length > 0) {
+                    const dbItems = await itemRepo.getItemsByIds(itemIds);
+                    (dbItems || []).forEach(item => {
+                        if (item && item.ItemId != null) {
+                            itemMap[item.ItemId] = item;
+                        }
+                    });
+                }
+
+                let itemsSubtotal = 0;
+                const enrichedItems = parsedItems.map(i => {
+                    const itemId = i.itemId || i.ItemId || i.id;
+                    const details = itemMap[itemId] || {};
+                    const price = i.price !== undefined ? Number(i.price) : Number(details.Price || 0);
+                    const quantity = Number(i.quantity || i.qty || 1);
+                    itemsSubtotal += price * quantity;
+                    return {
+                        id: itemId,
+                        itemId,
+                        name: details.ItemName || i.name || `Item #${itemId}`,
+                        ItemName: details.ItemName || i.name || `Item #${itemId}`,
+                        price,
+                        Price: price,
+                        quantity,
+                        Quantity: quantity,
+                        description: details.Description || '',
+                        image: details.ImagePath || i.image || null,
+                        ImagePath: details.ImagePath || i.image || null,
+                        packaging: Boolean(i.packaging || rawOrder.orderType === 'pickup')
+                    };
+                });
+
+                const parcelPrice = Number(rawOrder.parcelPrice || 0);
+                const coupons = safeParseJSON(rawOrder.coupons) || [];
+                const totals = computeTotalsFromList(enrichedItems, {
+                    orderType: rawOrder.orderType,
+                    parcelPrice,
+                    coupons
+                });
+
+                // Get user details
+                const [urows] = await conn.query('SELECT name, email, phoneNo FROM users WHERE userId = ? LIMIT 1', [userId]);
+                const userDetails = urows && urows.length ? urows[0] : {};
+
+                return {
+                    id: rawOrder.orderId,
+                    orderId: rawOrder.orderId,
+                    transactionId: rawOrder.transactionId,
+                    canteenId: rawOrder.canteenId,
+                    canteenName: rawOrder.CanteenName || `Canteen ${rawOrder.canteenId}`,
+                    canteenLocation: rawOrder.Location || '',
+                    canteenPoster: rawOrder.canteenPoster || null,
+                    orderTime: rawOrder.orderTime,
+                    deliveryTime: rawOrder.deliveryTime,
+                    orderType: rawOrder.orderType || 'dinein',
+                    paymentStatus: rawOrder.paymentStatus || 'PENDING',
+                    status: rawOrder.status || 'pending',
+                    items: enrichedItems,
+                    subtotal: itemsSubtotal,
+                    parcelPrice,
+                    coupons,
+                    grandTotal: totals.grandTotal || (itemsSubtotal + parcelPrice),
+                    totalAmount: totals.grandTotal || (itemsSubtotal + parcelPrice),
+                    user: {
+                        name: userDetails.name || 'Customer',
+                        email: userDetails.email || '',
+                        phone: userDetails.phoneNo || ''
+                    }
+                };
+            } finally {
+                if (conn) conn.release();
+            }
+        });
+
+        if (!data) {
             return res.status(404).json({ code: 0, message: "Order not found." });
         }
-
-        const rawOrder = rows[0];
-        let parsedItems = [];
-        try {
-            const v = rawOrder.items;
-            if (v == null) {
-                parsedItems = [];
-            } else if (Buffer.isBuffer(v)) {
-                parsedItems = JSON.parse(v.toString('utf8'));
-            } else if (typeof v === 'string') {
-                const s = v.trim();
-                if (s.startsWith('{') || s.startsWith('[')) {
-                    parsedItems = JSON.parse(s);
-                }
-            } else if (Array.isArray(v)) {
-                parsedItems = v;
-            } else if (typeof v === 'object') {
-                parsedItems = v;
-            }
-        } catch (e) {
-            parsedItems = [];
-        }
-
-        const itemIds = parsedItems.map(i => i.itemId || i.ItemId || i.id).filter(Boolean);
-        const itemMap = {};
-        if (itemIds.length > 0) {
-            const dbItems = await itemRepo.getItemsByIds(itemIds);
-            (dbItems || []).forEach(item => {
-                if (item && item.ItemId != null) {
-                    itemMap[item.ItemId] = item;
-                }
-            });
-        }
-
-        let itemsSubtotal = 0;
-        const enrichedItems = parsedItems.map(i => {
-            const itemId = i.itemId || i.ItemId || i.id;
-            const details = itemMap[itemId] || {};
-            const price = i.price !== undefined ? Number(i.price) : Number(details.Price || 0);
-            const quantity = Number(i.quantity || i.qty || 1);
-            itemsSubtotal += price * quantity;
-            return {
-                id: itemId,
-                itemId,
-                name: details.ItemName || i.name || `Item #${itemId}`,
-                ItemName: details.ItemName || i.name || `Item #${itemId}`,
-                price,
-                Price: price,
-                quantity,
-                Quantity: quantity,
-                description: details.Description || '',
-                image: details.ImagePath || i.image || null,
-                ImagePath: details.ImagePath || i.image || null,
-                packaging: Boolean(i.packaging || rawOrder.orderType === 'pickup')
-            };
-        });
-
-        const parcelPrice = Number(rawOrder.parcelPrice || 0);
-        const coupons = safeParseJSON(rawOrder.coupons) || [];
-        const totals = computeTotalsFromList(enrichedItems, {
-            orderType: rawOrder.orderType,
-            parcelPrice,
-            coupons
-        });
-
-        // Get user details
-        const [urows] = await conn.query('SELECT name, email, phoneNo FROM users WHERE userId = ? LIMIT 1', [userId]);
-        const userDetails = urows && urows.length ? urows[0] : {};
-
-        const data = {
-            id: rawOrder.orderId,
-            orderId: rawOrder.orderId,
-            transactionId: rawOrder.transactionId,
-            canteenId: rawOrder.canteenId,
-            canteenName: rawOrder.CanteenName || `Canteen ${rawOrder.canteenId}`,
-            canteenLocation: rawOrder.Location || '',
-            canteenPoster: rawOrder.canteenPoster || null,
-            orderTime: rawOrder.orderTime,
-            deliveryTime: rawOrder.deliveryTime,
-            orderType: rawOrder.orderType || 'dinein',
-            paymentStatus: rawOrder.paymentStatus || 'PENDING',
-            status: rawOrder.status || 'pending',
-            items: enrichedItems,
-            subtotal: itemsSubtotal,
-            parcelPrice,
-            coupons,
-            grandTotal: totals.grandTotal || (itemsSubtotal + parcelPrice),
-            totalAmount: totals.grandTotal || (itemsSubtotal + parcelPrice),
-            user: {
-                name: userDetails.name || 'Customer',
-                email: userDetails.email || '',
-                phone: userDetails.phoneNo || ''
-            }
-        };
 
         return res.json({ code: 1, message: "Order details fetched successfully", data });
     } catch (err) {
         console.error('Error in getOrderDetailsById:', err);
         return res.status(500).json({ code: -1, message: 'Internal Server error.' });
-    } finally {
-        if (conn) conn.release();
     }
 }
 

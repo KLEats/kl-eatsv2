@@ -1,6 +1,7 @@
 const db = require('../../../Config/mysqlDb.js');
 const itemRepo = require('../../../Services/itemsServices/itemsCRUD.js');
 const canteenHelper = require('../../../Services/Helper/GetCanteenId.js');
+const { getOrSetCache } = require('../../../Config/redis');
 
 function normString(s = '') { return String(s || '').trim(); }
 
@@ -29,60 +30,72 @@ async function searchItems(req, res) {
   }
 
   try {
-    let canteenIds = [];
-    if (canteenId) {
-      const ids = await canteenHelper.getIds();
-      if (!ids.includes(Number(canteenId))) {
-        return res.json({ code: 0, message: 'Canteen not found.' });
-      }
-      canteenIds = [Number(canteenId)];
-    } else {
-      canteenIds = await canteenHelper.getIds();
-    }
-
     const queryLower = q.toLowerCase();
-    const results = [];
-
-    for (const cid of canteenIds) {
-      let data = null;
-      try {
-        data = await itemRepo.getCanteenDataById(cid);
-      } catch (_) {}
-
-      let itemsArr = [];
-      if (data && data.item && typeof data.item === 'object') {
-        itemsArr = Object.values(data.item || {});
+    const cacheKey = `explore:items:search:${queryLower}:${canteenId || 'all'}:${availableNow ? '1' : '0'}:${offset}:${limit}`;
+    const payload = await getOrSetCache(cacheKey, 120, async () => {
+      let canteenIds = [];
+      if (canteenId) {
+        const ids = await canteenHelper.getIds();
+        if (!ids.includes(Number(canteenId))) {
+          return { notFound: true };
+        }
+        canteenIds = [Number(canteenId)];
       } else {
-        const ids = await itemRepo.getCanteenItemsIds(cid) || [];
-        const fetched = await Promise.all(ids.map(id => itemRepo.getItemById(id)));
-        itemsArr = fetched.filter(Boolean);
+        canteenIds = await canteenHelper.getIds();
       }
 
-      for (const it of itemsArr) {
-        const name = (it.ItemName || '').toString();
-        const tags = Array.isArray(it.tags) ? it.tags : [];
-        const hay = name.toLowerCase();
-        const tagHit = tags.some(t => (t || '').toString().toLowerCase().includes(queryLower));
-        const match = hay.includes(queryLower) || tagHit;
-        if (!match) continue;
-        if (availableNow && !isAvailableNow(it)) continue;
-        results.push({ ...it, canteenId: cid });
-      }
-    }
+      const results = [];
 
-    results.sort((a, b) => {
-      const aIdx = (a.ItemName || '').toLowerCase().indexOf(queryLower);
-      const bIdx = (b.ItemName || '').toLowerCase().indexOf(queryLower);
-      return (aIdx === -1 ? 9999 : aIdx) - (bIdx === -1 ? 9999 : bIdx);
+      for (const cid of canteenIds) {
+        let data = null;
+        try {
+          data = await itemRepo.getCanteenDataById(cid);
+        } catch (_) {}
+
+        let itemsArr = [];
+        if (data && data.item && typeof data.item === 'object') {
+          itemsArr = Object.values(data.item || {});
+        } else {
+          const ids = await itemRepo.getCanteenItemsIds(cid) || [];
+          const fetched = await Promise.all(ids.map(id => itemRepo.getItemById(id)));
+          itemsArr = fetched.filter(Boolean);
+        }
+
+        for (const it of itemsArr) {
+          const name = (it.ItemName || '').toString();
+          const tags = Array.isArray(it.tags) ? it.tags : [];
+          const hay = name.toLowerCase();
+          const tagHit = tags.some(t => (t || '').toString().toLowerCase().includes(queryLower));
+          const match = hay.includes(queryLower) || tagHit;
+          if (!match) continue;
+          if (availableNow && !isAvailableNow(it)) continue;
+          results.push({ ...it, canteenId: cid });
+        }
+      }
+
+      results.sort((a, b) => {
+        const aIdx = (a.ItemName || '').toLowerCase().indexOf(queryLower);
+        const bIdx = (b.ItemName || '').toLowerCase().indexOf(queryLower);
+        return (aIdx === -1 ? 9999 : aIdx) - (bIdx === -1 ? 9999 : bIdx);
+      });
+
+      const total = results.length;
+      const sliced = results.slice(offset, offset + limit);
+      return {
+        data: sliced,
+        meta: { query: q, canteenId: canteenId || null, availableNow, offset, limit, total, hasMore: offset + sliced.length < total }
+      };
     });
 
-    const total = results.length;
-    const sliced = results.slice(offset, offset + limit);
+    if (payload?.notFound) {
+      return res.json({ code: 0, message: 'Canteen not found.' });
+    }
+
     return res.json({
       code: 1,
       message: 'Search results',
-      data: sliced,
-      meta: { query: q, canteenId: canteenId || null, availableNow, offset, limit, total, hasMore: offset + sliced.length < total }
+      data: payload.data,
+      meta: payload.meta
     });
   } catch (err) {
     console.error('searchItems error:', err);
@@ -100,33 +113,40 @@ async function getItemsByCanteen(req, res) {
   }
 
   try {
-    const canteens = await canteenHelper.getIds();
+    const cacheKey = `explore:items:canteen:${canteenId}:offset:${offset}:limit:${limit}`;
+    const payload = await getOrSetCache(cacheKey, 180, async () => {
+      const canteens = await canteenHelper.getIds();
 
-    if (!canteens.includes(Number(canteenId))) {
+      if (!canteens.includes(Number(canteenId))) {
+        return { notFound: true };
+      }
+
+      const itemsList = await itemRepo.getCanteenItemsIds(canteenId) || [];
+      const paginatedItemIds = itemsList.slice(offset, offset + limit);
+
+      const fetchedItems = await Promise.all(
+        paginatedItemIds.map(id => itemRepo.getItemById(id))
+      );
+
+      const data = fetchedItems.filter(item => item && item.ava !== false);
+      const total = itemsList.length;
+      const hasMore = offset + limit < total;
+
+      return {
+        data,
+        meta: { offset, limit, total, hasMore }
+      };
+    });
+
+    if (payload?.notFound) {
       return res.status(404).json({ code: 0, message: 'Canteen not found.' });
     }
-
-    const itemsList = await itemRepo.getCanteenItemsIds(canteenId) || [];
-    const paginatedItemIds = itemsList.slice(offset, offset + limit);
-
-    const fetchedItems = await Promise.all(
-      paginatedItemIds.map(id => itemRepo.getItemById(id))
-    );
-
-    const data = fetchedItems.filter(item => item && item.ava !== false);
-    const total = itemsList.length;
-    const hasMore = offset + limit < total;
 
     return res.json({
       code: 1,
       message: "Data fetched Successfully.",
-      data: data,
-      meta: {
-        offset,
-        limit,
-        total,
-        hasMore
-      }
+      data: payload.data,
+      meta: payload.meta
     });
 
   } catch (err) {
@@ -143,7 +163,10 @@ async function getItemById(req, res) {
   }
 
   try {
-    const item = await itemRepo.getItemById(itemId);
+    // Cache raw item data; still evaluate time-window availability live per request
+    const item = await getOrSetCache(`explore:item:${itemId}`, 180, async () => {
+      return await itemRepo.getItemById(itemId);
+    });
 
     if (!item) {
       return res.status(404).json({ code: 0, message: 'Item not found.' });
@@ -173,16 +196,19 @@ async function getItemsByCategory(req, res) {
   }
 
   try {
-    const categoryData = await itemRepo.getItemIdsByCategory(categoryName);
-    if (!categoryData || !Array.isArray(categoryData.items)) {
-      return res.json({ code: 1, message: 'Items fetched successfully.', data: [] });
-    }
+    const cacheKey = `explore:items:category:${categoryName.toLowerCase()}`;
+    const items = await getOrSetCache(cacheKey, 300, async () => {
+      const categoryData = await itemRepo.getItemIdsByCategory(categoryName);
+      if (!categoryData || !Array.isArray(categoryData.items)) {
+        return [];
+      }
 
-    const fetchedItems = await Promise.all(
-      categoryData.items.map(id => itemRepo.getItemById(id))
-    );
+      const fetchedItems = await Promise.all(
+        categoryData.items.map(id => itemRepo.getItemById(id))
+      );
 
-    const items = fetchedItems.filter(item => item && item.ava !== false);
+      return fetchedItems.filter(item => item && item.ava !== false);
+    });
 
     return res.json({ code: 1, message: 'Items fetched successfully.', data: items });
   } catch (err) {
@@ -192,83 +218,88 @@ async function getItemsByCategory(req, res) {
 }
 
 async function getPopularItems(req, res) {
-  let conn;
   try {
-    conn = await db.getConnection();
-
-    const query = `
-      SELECT jt.itemId, 
-             SUM(jt.quantity) AS totalQuantity, 
-             COUNT(*) AS orderCount
-      FROM orders o
-      JOIN JSON_TABLE(
-          o.items,
-          '$[*]' COLUMNS (
-              itemId INT PATH '$.itemId',
-              quantity INT PATH '$.quantity'
-          )
-      ) jt ON 1=1
-      WHERE o.status = 'order_confirmed'
-        AND o.orderTime >= NOW() - INTERVAL 1 DAY
-      GROUP BY jt.itemId
-      ORDER BY totalQuantity DESC
-      LIMIT 10
-    `;
-
-    const [rows] = await conn.query(query);
-    const ranking = rows.map(r => ({
-      itemId: Number(r.itemId),
-      totalQuantity: Number(r.totalQuantity || 0),
-      orderCount: Number(r.orderCount || 0)
-    }));
-
-    const items = [];
-    const chosenIds = new Set();
-
-    for (const row of ranking) {
-      const item = await itemRepo.getItemById(row.itemId);
-      if (!item || item.ava === false || !isAvailableNow(item)) continue;
-
-      items.push({ ...row, item });
-      chosenIds.add(Number(row.itemId));
-      if (items.length >= 3) break;
-    }
-
-    // Backfill with available items if fewer than 3
-    if (items.length < 3) {
+    const items = await getOrSetCache('explore:items:popular', 300, async () => {
+      let conn;
       try {
-        const need = 3 - items.length;
-        const canteenIds = await canteenHelper.getIds();
-        let candidateIds = [];
-        for (const cid of canteenIds) {
+        conn = await db.getConnection();
+
+        const query = `
+          SELECT jt.itemId, 
+                 SUM(jt.quantity) AS totalQuantity, 
+                 COUNT(*) AS orderCount
+          FROM orders o
+          JOIN JSON_TABLE(
+              o.items,
+              '$[*]' COLUMNS (
+                  itemId INT PATH '$.itemId',
+                  quantity INT PATH '$.quantity'
+              )
+          ) jt ON 1=1
+          WHERE o.status = 'order_confirmed'
+            AND o.orderTime >= NOW() - INTERVAL 1 DAY
+          GROUP BY jt.itemId
+          ORDER BY totalQuantity DESC
+          LIMIT 10
+        `;
+
+        const [rows] = await conn.query(query);
+        const ranking = rows.map(r => ({
+          itemId: Number(r.itemId),
+          totalQuantity: Number(r.totalQuantity || 0),
+          orderCount: Number(r.orderCount || 0)
+        }));
+
+        const list = [];
+        const chosenIds = new Set();
+
+        for (const row of ranking) {
+          const item = await itemRepo.getItemById(row.itemId);
+          if (!item || item.ava === false || !isAvailableNow(item)) continue;
+
+          list.push({ ...row, item });
+          chosenIds.add(Number(row.itemId));
+          if (list.length >= 3) break;
+        }
+
+        // Backfill with available items if fewer than 3
+        if (list.length < 3) {
           try {
-            const ids = await itemRepo.getCanteenItemsIds(cid);
-            if (Array.isArray(ids)) candidateIds.push(...ids);
+            const canteenIds = await canteenHelper.getIds();
+            let candidateIds = [];
+            for (const cid of canteenIds) {
+              try {
+                const ids = await itemRepo.getCanteenItemsIds(cid);
+                if (Array.isArray(ids)) candidateIds.push(...ids);
+              } catch (_) {}
+            }
+
+            candidateIds = [...new Set(candidateIds.map(Number))].filter(id => !chosenIds.has(Number(id)));
+
+            for (const id of candidateIds) {
+              if (list.length >= 3) break;
+              const it = await itemRepo.getItemById(id);
+              if (!it || it.ava === false || !isAvailableNow(it)) continue;
+              list.push({ itemId: id, totalQuantity: 0, orderCount: 0, item: it });
+            }
           } catch (_) {}
         }
 
-        candidateIds = [...new Set(candidateIds.map(Number))].filter(id => !chosenIds.has(Number(id)));
-
-        for (const id of candidateIds) {
-          if (items.length >= 3) break;
-          const it = await itemRepo.getItemById(id);
-          if (!it || it.ava === false || !isAvailableNow(it)) continue;
-          items.push({ itemId: id, totalQuantity: 0, orderCount: 0, item: it });
-        }
-      } catch (_) {}
-    }
+        return list;
+      } finally {
+        if (conn) conn.release();
+      }
+    });
 
     return res.json({
       code: 1,
       message: "Popular items fetched successfully",
-      data: items
+      data: items || []
     });
 
   } catch (err) {
     console.error("getPopularItems error:", err);
     return res.status(500).json({ code: -1, message: "Internal Server error" });
-  } finally {
-    if (conn) conn.release();
   }
 }
 
@@ -282,19 +313,29 @@ async function getItemsByCategoryForCanteenAll(req, res) {
   }
 
   try {
-    const canteens = await canteenHelper.getIds();
-    if (!canteens.includes(Number(canteenId))) {
+    const cacheKey = `explore:items:canteen:${canteenId}:category:${categoryName.toLowerCase()}:unavail:${onlyUnavailable ? '1' : '0'}`;
+    const payload = await getOrSetCache(cacheKey, 180, async () => {
+      const canteens = await canteenHelper.getIds();
+      if (!canteens.includes(Number(canteenId))) {
+        return { notFound: true };
+      }
+
+      let items = await itemRepo.getItemsByCategory(Number(canteenId), categoryName);
+      if (!Array.isArray(items)) items = [];
+      items = items.map(it => ({ ...it, canteenId: it.canteenId ?? Number(canteenId) }));
+
+      if (onlyUnavailable) {
+        items = items.filter(it => it && it.ava === false);
+      }
+
+      return { items };
+    });
+
+    if (payload?.notFound) {
       return res.status(404).json({ code: 0, message: 'Canteen not found.' });
     }
 
-    let items = await itemRepo.getItemsByCategory(Number(canteenId), categoryName);
-    if (!Array.isArray(items)) items = [];
-    items = items.map(it => ({ ...it, canteenId: it.canteenId ?? Number(canteenId) }));
-
-    if (onlyUnavailable) {
-      items = items.filter(it => it && it.ava === false);
-    }
-
+    const items = payload.items;
     return res.json({
       code: 1,
       message: 'Items fetched successfully.',

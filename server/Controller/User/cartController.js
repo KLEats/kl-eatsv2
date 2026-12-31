@@ -1,7 +1,43 @@
 const itemRepo = require('../../Services/itemsServices/itemsCRUD.js');
+const { redis, isCacheActive, invalidateCache } = require('../../Config/redis.js');
 
-// In-memory state store for active user carts
+// In-memory state store for active user carts (mirrored to Redis when connected)
 const userCartStore = new Map();
+const CART_TTL_SECONDS = 3600;
+
+function cartCacheKey(userId) {
+  return `user:cart:${userId}`;
+}
+
+async function persistCart(userId, cart) {
+  userCartStore.set(userId, cart);
+  if (redis && isCacheActive()) {
+    try {
+      await redis.set(cartCacheKey(userId), JSON.stringify(cart), 'EX', CART_TTL_SECONDS);
+    } catch (_) {}
+  }
+}
+
+async function deleteCart(userId) {
+  userCartStore.delete(userId);
+  await invalidateCache(cartCacheKey(userId)).catch(() => {});
+}
+
+async function loadCart(userId) {
+  const local = userCartStore.get(userId);
+  if (local) return local;
+  if (redis && isCacheActive()) {
+    try {
+      const raw = await redis.get(cartCacheKey(userId));
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        userCartStore.set(userId, parsed);
+        return parsed;
+      }
+    } catch (_) {}
+  }
+  return null;
+}
 
 async function addToCart(req, res) {
   try {
@@ -46,7 +82,7 @@ async function addToCart(req, res) {
       }
     }
 
-    let userCart = userCartStore.get(userId);
+    let userCart = await loadCart(userId);
 
     if (userCart) {
       if (userCart.canteenId && userCart.canteenId !== item.canteenId) {
@@ -71,7 +107,7 @@ async function addToCart(req, res) {
       };
     }
 
-    userCartStore.set(userId, userCart);
+    await persistCart(userId, userCart);
 
     return res.status(200).json({
       code: 1,
@@ -96,7 +132,7 @@ async function removeFromCart(req, res) {
       });
     }
 
-    const userCart = userCartStore.get(userId);
+    const userCart = await loadCart(userId);
     if (!userCart || !userCart.cart || userCart.cart.length === 0) {
       return res.status(404).json({ code: 0, message: "Cart data not found." });
     }
@@ -112,9 +148,9 @@ async function removeFromCart(req, res) {
     }
 
     if (userCart.cart.length === 0) {
-      userCartStore.delete(userId);
+      await deleteCart(userId);
     } else {
-      userCartStore.set(userId, userCart);
+      await persistCart(userId, userCart);
     }
 
     return res.status(200).json({
@@ -132,11 +168,12 @@ async function clearCart(req, res) {
   try {
     const userId = req.payload.userId;
 
-    if (!userCartStore.has(userId)) {
+    const existing = await loadCart(userId);
+    if (!existing) {
       return res.status(404).json({ code: 0, message: "Cart data not found." });
     }
 
-    userCartStore.delete(userId);
+    await deleteCart(userId);
 
     return res.status(200).json({ code: 1, message: "The cart has been cleared successfully." });
 
@@ -151,7 +188,7 @@ async function updateCart(req, res) {
     const userId = req.payload.userId;
     let obj = req.body;
 
-    const userCart = userCartStore.get(userId);
+    const userCart = await loadCart(userId);
     if (!userCart || !userCart.cart || userCart.cart.length === 0) {
       return res.status(404).json({ code: 0, message: "Cart data not found." });
     }
@@ -190,9 +227,9 @@ async function updateCart(req, res) {
 
     userCart.cart = Array.from(map.values());
     if (userCart.cart.length === 0) {
-      userCartStore.delete(userId);
+      await deleteCart(userId);
     } else {
-      userCartStore.set(userId, userCart);
+      await persistCart(userId, userCart);
     }
 
     return res.status(200).json({
@@ -211,7 +248,7 @@ async function getCartItems(req, res) {
   const userId = req.payload.userId;
 
   try {
-    const userCart = userCartStore.get(userId);
+    const userCart = await loadCart(userId);
 
     if (!userCart || !userCart.cart || userCart.cart.length === 0) {
       return res.json({ code: 0, message: "Cart is empty." });
@@ -282,6 +319,7 @@ function getRawCart(userId) {
 
 function clearRawCart(userId) {
   userCartStore.delete(userId);
+  invalidateCache(cartCacheKey(userId)).catch(() => {});
 }
 
 module.exports = {

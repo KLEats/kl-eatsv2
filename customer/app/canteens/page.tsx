@@ -15,7 +15,7 @@ import { motion } from "framer-motion"
 import PageHeader from "@/components/page-header"
 import SearchBar from "@/components/search-bar"
 import { isOpenNow, formatOperatingHours } from "@/lib/utils"
-import { apiFetch, API_BASE_URL, API_ENDPOINTS } from "@/lib/api"
+import { DEFAULT_CANTEEN_PLACEHOLDER, fetchCanteensCached, resolveImageUrl } from "@/lib/api"
 
 type ApiCanteen = {
   canteenId: number
@@ -46,9 +46,8 @@ export default function CanteensPage() {
       setLoading(true)
       setError(null)
       try {
-        const json: ApiResponse = await apiFetch(API_ENDPOINTS.CANTEENS, { auth: false, cache: "no-store" })
-        if (json.code !== 1 || !Array.isArray(json.data)) throw new Error(json.message || "Failed to fetch")
-        if (mounted) setData(json.data)
+        const list = await fetchCanteensCached<ApiCanteen>()
+        if (mounted) setData(list)
       } catch (e: any) {
         console.error("Failed to load canteens", e)
         if (mounted) setError("Unable to load canteens right now.")
@@ -61,8 +60,6 @@ export default function CanteensPage() {
       mounted = false
     }
   }, [])
-
-  const baseUrl = API_BASE_URL
 
   const filteredCanteens = useMemo(() => {
     const q = searchQuery.trim().toLowerCase()
@@ -108,11 +105,7 @@ export default function CanteensPage() {
               const openStatus = isLiveOpen && timeStatus !== false
               const closed = !openStatus
               const badgeText = !isLiveOpen ? "Paused" : timeStatus === true ? "Open Now" : timeStatus === false ? "Closed" : "Hours N/A"
-              const imgSrc = canteen.poster
-                ? (canteen.poster.startsWith("http://") || canteen.poster.startsWith("https://")
-                    ? canteen.poster
-                    : `${baseUrl}${canteen.poster.startsWith("/") ? canteen.poster : `/${canteen.poster}`}`)
-                : "/placeholder.svg"
+              const imgSrc = resolveImageUrl(canteen.poster, DEFAULT_CANTEEN_PLACEHOLDER)
               return (
                 <motion.div
                   key={canteen.canteenId}
@@ -123,8 +116,16 @@ export default function CanteensPage() {
                   <Link href={`/canteen/${canteen.canteenId}`}>
                     <Card className="card-hover overflow-hidden border border-border/70 hover:border-primary/40 transition-colors">
                       <CardContent className="p-0">
-                        <div className="relative h-44">
-                          <Image src={imgSrc} alt={canteen.CanteenName} fill className={`object-cover${closed ? " grayscale opacity-70" : ""}`} />
+                        <div className="relative h-44 bg-muted">
+                          <Image
+                            src={imgSrc}
+                            alt={canteen.CanteenName}
+                            fill
+                            className={`object-cover${closed ? " grayscale opacity-70" : ""}`}
+                            onError={(e) => {
+                              e.currentTarget.src = DEFAULT_CANTEEN_PLACEHOLDER
+                            }}
+                          />
                           <Badge className={`absolute right-2 top-2 shadow-md ${openStatus === true ? "bg-emerald-600 text-white" : "bg-muted text-foreground"}`}>{badgeText}</Badge>
                         </div>
                         <div className="p-4">

@@ -22,7 +22,7 @@ import { useCart } from "@/hooks/use-cart"
 import { useAuth } from "@/hooks/use-auth"
 import { useRouter } from "next/navigation"
 import Link from "next/link"
-import { apiFetch, API_BASE_URL, API_ENDPOINTS, getToken } from "@/lib/api"
+import { apiFetch, API_BASE_URL, API_ENDPOINTS, fetchCanteenDetailsCached, getToken } from "@/lib/api"
 import {
   AlertDialog,
   AlertDialogAction,
@@ -129,8 +129,8 @@ function SearchPageContent() {
     await Promise.all(
       toFetch.map(async (id) => {
         try {
-          const json = await apiFetch(API_ENDPOINTS.CANTEEN_DETAILS(id), { auth: false, cache: "no-store" })
-          const name = json?.data?.CanteenName || `Canteen ${id}`
+          const data = await fetchCanteenDetailsCached<{ CanteenName?: string }>(id)
+          const name = data?.CanteenName || `Canteen ${id}`
           entries.push([id, name])
         } catch {
           entries.push([id, `Canteen ${id}`])

@@ -21,7 +21,7 @@ import {
 } from "@/components/ui/alert-dialog"
 import CartIcon from "@/components/cart-icon"
 import { isOpenNow } from "@/lib/utils"
-import { apiFetch, API_BASE_URL, API_ENDPOINTS, getToken } from "@/lib/api"
+import { apiFetch, API_BASE_URL, API_ENDPOINTS, fetchCanteenDetailsCached, getToken } from "@/lib/api"
 
 type RawItem = {
   ItemId: number
@@ -110,8 +110,8 @@ export default function CategoryPage() {
         const nameEntries = await Promise.all(
           uniqueCIds.map(async (id) => {
             try {
-              const dJson: CanteenResponse = await apiFetch(API_ENDPOINTS.CANTEEN_DETAILS(id), { auth: false, cache: "no-store" })
-              return [id, dJson.data?.CanteenName || `Canteen ${id}`] as const
+              const d = await fetchCanteenDetailsCached<{ CanteenName?: string }>(id)
+              return [id, d?.CanteenName || `Canteen ${id}`] as const
             } catch {
               return [id, `Canteen ${id}`] as const
             }

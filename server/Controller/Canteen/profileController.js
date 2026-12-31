@@ -3,6 +3,7 @@ const fs = require('fs');
 const path = require('path');
 const bcrypt = require('bcrypt');
 const { refreshTelegramIdsCache, normalizeTelegramIds } = require('../../Services/telegram.js');
+const { getOrSetCache, invalidateCache } = require('../../Config/redis');
 
 async function getCanteenProfile(req, res) {
   try {
@@ -11,41 +12,47 @@ async function getCanteenProfile(req, res) {
       return res.status(401).json({ code: -1, message: 'Unauthorized / CanteenId missing from token' });
     }
 
-    const [rows] = await db.query(
-      `SELECT CanteenId, username, CanteenName, email, phone, Location, fromTime, ToTime, prepTime, accessTo, isOpen, poster, upiId, packingCharge, telegramIds, telegramOrderNotify 
-       FROM canteen WHERE CanteenId = ?`,
-      [CanteenId]
-    );
+    const data = await getOrSetCache(`canteen:profile:${CanteenId}`, 300, async () => {
+      const [rows] = await db.query(
+        `SELECT CanteenId, username, CanteenName, email, phone, Location, fromTime, ToTime, prepTime, accessTo, isOpen, poster, upiId, packingCharge, telegramIds, telegramOrderNotify 
+         FROM canteen WHERE CanteenId = ?`,
+        [CanteenId]
+      );
 
-    if (!rows || rows.length === 0) {
+      if (!rows || rows.length === 0) {
+        return null;
+      }
+
+      const c = rows[0];
+
+      // Parse telegramIds with universal normalizer
+      const tgIds = normalizeTelegramIds(c.telegramIds);
+
+      return {
+        CanteenId: Number(c.CanteenId),
+        canteenId: Number(c.CanteenId),
+        username: c.username || '',
+        CanteenName: c.CanteenName || `Canteen #${c.CanteenId}`,
+        email: c.email || '',
+        phone: c.phone || '',
+        Location: c.Location || '',
+        fromTime: c.fromTime || '08:00',
+        ToTime: c.ToTime || '22:00',
+        prepTime: c.prepTime || '15-20 mins',
+        accessTo: c.accessTo || 'ALL',
+        isOpen: c.isOpen !== 0,
+        poster: c.poster || null,
+        upiId: c.upiId || '',
+        packingCharge: Number(c.packingCharge !== null && c.packingCharge !== undefined ? c.packingCharge : 10),
+        telegramIds: tgIds,
+        telegramId: tgIds.join(', '),
+        telegramOrderNotify: c.telegramOrderNotify !== 0
+      };
+    });
+
+    if (!data) {
       return res.status(404).json({ code: -1, message: 'Canteen not found.' });
     }
-
-    const c = rows[0];
-
-    // Parse telegramIds with universal normalizer
-    const tgIds = normalizeTelegramIds(c.telegramIds);
-
-    const data = {
-      CanteenId: Number(c.CanteenId),
-      canteenId: Number(c.CanteenId),
-      username: c.username || '',
-      CanteenName: c.CanteenName || `Canteen #${c.CanteenId}`,
-      email: c.email || '',
-      phone: c.phone || '',
-      Location: c.Location || '',
-      fromTime: c.fromTime || '08:00',
-      ToTime: c.ToTime || '22:00',
-      prepTime: c.prepTime || '15-20 mins',
-      accessTo: c.accessTo || 'ALL',
-      isOpen: c.isOpen !== 0,
-      poster: c.poster || '/images/canteens/kl_adda.png',
-      upiId: c.upiId || '',
-      packingCharge: Number(c.packingCharge !== null && c.packingCharge !== undefined ? c.packingCharge : 10),
-      telegramIds: tgIds,
-      telegramId: tgIds.join(', '),
-      telegramOrderNotify: c.telegramOrderNotify !== 0
-    };
 
     return res.status(200).json({
       code: 1,
@@ -156,6 +163,13 @@ async function updateCanteenProfile(req, res) {
       await refreshTelegramIdsCache().catch(() => {});
     }
 
+    // Invalidate profile and explore Redis caches so updated details/poster appear immediately
+    await invalidateCache(
+      `canteen:profile:${CanteenId}`,
+      'explore:canteens:all',
+      `explore:canteen:${CanteenId}`
+    ).catch(() => {});
+
     return res.status(200).json({
       code: 1,
       message: 'Canteen profile updated successfully'
@@ -238,7 +252,31 @@ async function uploadCanteenPhoto(req, res) {
       return res.status(400).json({ code: 0, message: 'No photo file or poster URL provided.' });
     }
 
+    // Look up previous poster so we can evict its Redis image buffer cache if replaced
+    let oldPosterName = null;
+    try {
+      const [prevRows] = await db.query('SELECT poster FROM canteen WHERE CanteenId = ?', [CanteenId]);
+      const prevPoster = prevRows?.[0]?.poster;
+      if (prevPoster && String(prevPoster).startsWith('/images/canteens/')) {
+        oldPosterName = path.basename(String(prevPoster));
+      }
+    } catch {}
+
     await db.query('UPDATE canteen SET poster = ? WHERE CanteenId = ?', [posterUrl, CanteenId]);
+
+    const newPosterName =
+      posterUrl && String(posterUrl).startsWith('/images/canteens/')
+        ? path.basename(String(posterUrl))
+        : null;
+
+    // Invalidate profile, explore, and image buffer Redis caches
+    await invalidateCache(
+      `canteen:profile:${CanteenId}`,
+      'explore:canteens:all',
+      `explore:canteen:${CanteenId}`,
+      oldPosterName ? `image:canteen:${oldPosterName}` : null,
+      newPosterName ? `image:canteen:${newPosterName}` : null
+    ).catch(() => {});
 
     return res.status(200).json({
       code: 1,

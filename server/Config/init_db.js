@@ -28,7 +28,7 @@ const CANTEENS_SEED = [
     prepTime: '15-20 mins',
     accessTo: 'ALL',
     isOpen: 1,
-    poster: 'https://images.unsplash.com/photo-1554118811-1e0d58224f24?w=700&auto=format&fit=crop&q=80',
+    poster: null,
     upiId: 'kladda@upi',
     packingCharge: 10.00,
     telegramIds: '',
@@ -47,7 +47,7 @@ const CANTEENS_SEED = [
     prepTime: '10-15 mins',
     accessTo: 'ALL',
     isOpen: 1,
-    poster: 'https://images.unsplash.com/photo-1501339847302-ac426a4a7cbb?w=700&auto=format&fit=crop&q=80',
+    poster: null,
     upiId: 'naturals@upi',
     packingCharge: 10.00,
     telegramIds: '',
@@ -66,7 +66,7 @@ const CANTEENS_SEED = [
     prepTime: '20-25 mins',
     accessTo: 'ALL',
     isOpen: 1,
-    poster: 'https://images.unsplash.com/photo-1555396273-367ea4eb4db5?w=700&auto=format&fit=crop&q=80',
+    poster: null,
     upiId: 'uspizza@upi',
     packingCharge: 15.00,
     telegramIds: '',
@@ -85,7 +85,7 @@ const CANTEENS_SEED = [
     prepTime: '15-20 mins',
     accessTo: 'ALL',
     isOpen: 1,
-    poster: 'https://images.unsplash.com/photo-1552566626-52f8b828add9?w=700&auto=format&fit=crop&q=80',
+    poster: null,
     upiId: 'ricespice@upi',
     packingCharge: 10.00,
     telegramIds: '',
@@ -104,7 +104,7 @@ const CANTEENS_SEED = [
     prepTime: '10-15 mins',
     accessTo: 'ALL',
     isOpen: 1,
-    poster: 'https://images.unsplash.com/photo-1567521464027-f127ff144326?w=700&auto=format&fit=crop&q=80',
+    poster: null,
     upiId: 'klmain@upi',
     packingCharge: 10.00,
     telegramIds: '',
@@ -126,7 +126,7 @@ function seedJsonFiles() {
     fromTime: "08:00",
     ToTime: "22:00",
     accessTo: "ALL",
-    poster: "https://images.unsplash.com/photo-1554118811-1e0d58224f24?w=700&auto=format&fit=crop&q=80",
+    poster: null,
     packingCharge: 10,
     category: [
       {
@@ -238,7 +238,7 @@ function seedJsonFiles() {
     fromTime: "08:30",
     ToTime: "21:30",
     accessTo: "ALL",
-    poster: "https://images.unsplash.com/photo-1501339847302-ac426a4a7cbb?w=700&auto=format&fit=crop&q=80",
+    poster: null,
     packingCharge: 10,
     category: [
       {
@@ -350,7 +350,7 @@ function seedJsonFiles() {
     fromTime: "10:00",
     ToTime: "22:00",
     accessTo: "ALL",
-    poster: "https://images.unsplash.com/photo-1555396273-367ea4eb4db5?w=700&auto=format&fit=crop&q=80",
+    poster: null,
     packingCharge: 15,
     category: [
       {
@@ -439,7 +439,7 @@ function seedJsonFiles() {
     fromTime: "09:00",
     ToTime: "21:30",
     accessTo: "ALL",
-    poster: "https://images.unsplash.com/photo-1552566626-52f8b828add9?w=700&auto=format&fit=crop&q=80",
+    poster: null,
     packingCharge: 10,
     category: [
       {
@@ -528,7 +528,7 @@ function seedJsonFiles() {
     fromTime: "07:30",
     ToTime: "22:30",
     accessTo: "ALL",
-    poster: "https://images.unsplash.com/photo-1567521464027-f127ff144326?w=700&auto=format&fit=crop&q=80",
+    poster: null,
     packingCharge: 10,
     category: [
       {

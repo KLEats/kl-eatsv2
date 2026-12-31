@@ -5,7 +5,21 @@ const fs = require('fs');
 const path = require('path');
 const { json } = require("body-parser");
 const itemRepo = require('../../Services/itemsServices/itemsCRUD.js');
-const { invalidateCache } = require('../../Config/redis.js');
+const { invalidateCache, invalidatePattern } = require('../../Config/redis.js');
+
+async function invalidateExploreCaches(canteenId) {
+  await Promise.all([
+    invalidateCache(
+      'explore:canteens:all',
+      'explore:canteen:' + canteenId,
+      'explore:categories:all',
+      'explore:canteen:' + canteenId + ':categories',
+      'explore:items:popular'
+    ),
+    invalidatePattern('explore:items:*'),
+    invalidatePattern('explore:item:*'),
+  ]).catch(() => {});
+}
 
 async function CanteengetItems(req, res) {
   try {
@@ -88,7 +102,7 @@ async function deleteItem(req, res) {
         try {
           fs.rmSync(dir, { recursive: true, force: true });
           console.log(`Folder for FoodItemId ${itemId} deleted successfully.`);
-          invalidateCache('explore:canteens:all', 'explore:canteen:' + CanteenId);
+          invalidateExploreCaches(CanteenId);
         } catch (err) {
           console.error("Error deleting FoodItemId folder: ", err.message);
         }
@@ -162,7 +176,7 @@ async function updateItemData(req, res) {
 
     const firstImage = Array.isArray(images) && images.length > 0 ? images[0] : null;
     const updatedItem = await itemRepo.updateItem(CanteenId, itemId, firstImage, jsonData);
-    invalidateCache('explore:canteens:all', 'explore:canteen:' + CanteenId);
+    await invalidateExploreCaches(CanteenId);
 
     return res.json({ code: 1, message: 'Updated Successfully.', data: updatedItem });
   } catch (err) {
@@ -258,6 +272,7 @@ async function updateItemImages(req, res) {
       }
     }
 
+    await invalidateExploreCaches(CanteenId);
     return res.json({ code: 1, message: "Updates on Images executed." });
 
   } catch (err) {
@@ -305,7 +320,7 @@ async function addItem(req, res) {
 
     jsonData.canteenId = CanteenId;
     const newItem = await itemRepo.addItem(jsonData, images[0]);
-    invalidateCache('explore:canteens:all', 'explore:canteen:' + CanteenId);
+    await invalidateExploreCaches(CanteenId);
 
     return res.json({ code: 1, message: "Item Added", data: newItem });
 
@@ -327,6 +342,7 @@ async function addCategory(req, res) {
     const { category } = req.body;
 
     await itemRepo.addCategory(CanteenId, category);
+    await invalidateExploreCaches(CanteenId);
 
     return res.json({ code: 1, message: 'Category added successfully' });
 
@@ -350,6 +366,7 @@ async function editCategory(req, res) {
       return res.json({ code: 0, message: 'newData must be an object with fields to update' });
     }
     const result = await itemRepo.editCategoryCanteen(CanteenId, categoryName, newData);
+    await invalidateExploreCaches(CanteenId);
     return res.json({ code: 1, message: 'Category updated successfully', data: result });
   } catch (err) {
     console.log('editCategory error:', err.message);
@@ -408,6 +425,7 @@ async function deleteCategory(req, res) {
       return res.json({ code: 0, message: 'Category name is required and must be a non-empty string' });
     }
     const result = await itemRepo.deleteCategory(CanteenId, categoryName.trim());
+    await invalidateExploreCaches(CanteenId);
     return res.json({ code: 1, message: 'Category deleted successfully', data: result });
   } catch (err) {
     console.log('deleteCategory error:', err.message);

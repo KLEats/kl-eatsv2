@@ -29,10 +29,10 @@ const MenuItemCard = ({ item, onEdit, onStockToggle }) => {
     <div className="bg-white rounded-2xl border border-gray-100 shadow-sm hover:shadow-md transition-all overflow-hidden flex flex-col">
       <div className="relative w-full h-44 overflow-hidden bg-gray-100">
         <img
-          src={item.imagePreview || item.image || ''}
+          src={item.imagePreview || item.image || '/KL-eats.png'}
           alt={item.ItemName}
           className="w-full h-full object-cover"
-          onError={(e) => { e.target.onerror = null; e.target.src='https://placehold.co/600x400/FEE2E2/DC2626?text=KL+Eats'; }}
+          onError={(e) => { e.currentTarget.onerror = null; e.currentTarget.src = '/KL-eats.png'; }}
         />
       </div>
       <div className="p-4 flex flex-col flex-grow">

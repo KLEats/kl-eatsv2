@@ -274,6 +274,7 @@ async function getProfile(req, res) {
 }
 
 const { sendSuccess, sendError } = require("../../utils/apiResponse");
+const { getOrSetCache, invalidateCache } = require("../../Config/redis");
 
 async function loginWithOauth(req, res) {
 
@@ -589,6 +590,7 @@ async function fillUserData(req, res) {
     const [result] = await conn.execute(query, values);
 
     if (result.affectedRows > 0) {
+      await invalidateCache(`user:profile:${userId}`).catch(() => {});
       console.log(`User data updated for User ID ${userId}:`, {
         phoneNo,
         role,
@@ -671,35 +673,17 @@ async function getUserDataFromToken(req, res) {
       });
     }
 
-    console.log("Getting database connection...");
-    conn = await db.getConnection();
-    console.log("Database connection acquired successfully");
-    
-    const query = "SELECT userId, googleId, phoneNo, role, DayOrHos, name, email, StudentId FROM users WHERE userId = ?";
-    console.log("Executing query:", query);
-    console.log("Query parameters:", [userId]);
-    
-    // Fetch user data from the users table - only select columns that exist
-    const [users] = await conn.execute(query, [userId]);
-    console.log("Query executed successfully");
-    console.log("Raw query result:", users);
-    console.log("Number of users found:", users.length);
+    const profileData = await getOrSetCache(`user:profile:${userId}`, 300, async () => {
+      conn = await db.getConnection();
+      const query = "SELECT userId, googleId, phoneNo, role, DayOrHos, name, email, StudentId FROM users WHERE userId = ?";
+      const [users] = await conn.execute(query, [userId]);
 
-    if (users.length === 0) {
-      console.log("ERROR: No user found with userId:", userId);
-      return res.status(404).json({ 
-        code: 0, 
-        message: "User not found with this User ID" 
-      });
-    }
+      if (users.length === 0) {
+        return null;
+      }
 
-    const userData = users[0];
-    console.log("User data found:", userData);
-
-    const responseData = {
-      code: 1,
-      message: "User data retrieved successfully",
-      data: {
+      const userData = users[0];
+      return {
         userId: userData.userId,
         googleId: userData.googleId,
         phoneNo: userData.phoneNo,
@@ -709,7 +693,20 @@ async function getUserDataFromToken(req, res) {
         email: userData.email,
         studentId: userData.StudentId || "",
         StudentId: userData.StudentId || ""
-      }
+      };
+    });
+
+    if (!profileData) {
+      return res.status(404).json({ 
+        code: 0, 
+        message: "User not found with this User ID" 
+      });
+    }
+
+    const responseData = {
+      code: 1,
+      message: "User data retrieved successfully",
+      data: profileData
     };
     
     console.log("Sending response:", responseData);
@@ -869,6 +866,7 @@ async function editUserData(req, res) {
       const updatedUserData = updatedUsers[0];
       console.log("Updated user data:", updatedUserData);
 
+      await invalidateCache(`user:profile:${userId}`).catch(() => {});
       const responseData = {
         code: 1,
         message: "User data updated successfully",
