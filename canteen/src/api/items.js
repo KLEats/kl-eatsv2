@@ -1,9 +1,6 @@
 // Item API helpers
-import { getToken, getCanteenIdFromToken } from './auth';
-
-function getBase() {
-  return (import.meta.env.VITE_API_URL || '').replace(/\/$/, '');
-}
+import { getCanteenIdFromToken } from './auth';
+import { apiFetch, apiFetchResponse, buildApiUrl } from './client';
 
 // Add new item with multipart: image file + JSON blob (without category if backend auto-assigns)
 export async function addItem({ imageFile, itemJson }) {
@@ -21,20 +18,12 @@ export async function addItem({ imageFile, itemJson }) {
   form.append('images', imageFile, imageFile.name || 'upload'); // field name per curl: images
   form.append('json', JSON.stringify(payload)); // backend expects a JSON string field named json
 
-  const token = getToken();
-  const res = await fetch(getBase() + '/api/Canteen/item/add', {
+  const data = await apiFetch('/api/Canteen/item/add', {
     method: 'POST',
-    headers: {
-      // Curl example shows raw token (no Bearer prefix)
-      Authorization: token || ''
-    },
     body: form
   });
-  const text = await res.text();
-  let data;
-  try { data = text ? JSON.parse(text) : {}; } catch { throw new Error('Invalid JSON: ' + text); }
-  if (!res.ok || data.code !== 1) {
-    const detail = `Add item failed: status=${res.status} code=${data.code} message=${data.message || 'N/A'} body=${text.slice(0,300)}`;
+  if (!data || data.code !== 1) {
+    const detail = `Add item failed: code=${data?.code} message=${data?.message || 'N/A'}`;
     throw new Error(detail);
   }
   return data.data;
@@ -42,17 +31,10 @@ export async function addItem({ imageFile, itemJson }) {
 
 export async function deleteItem(id) {
   if (!id && id !== 0) throw new Error('Item id is required');
-  const token = getToken();
-  const res = await fetch(getBase() + `/api/Canteen/item/remove?id=${encodeURIComponent(id)}`, {
+  const data = await apiFetch(`/api/Canteen/item/remove?id=${encodeURIComponent(id)}`, {
     method: 'DELETE',
-    headers: {
-      Authorization: token || ''
-    }
   });
-  const text = await res.text();
-  let data;
-  try { data = text ? JSON.parse(text) : {}; } catch { throw new Error('Invalid JSON: ' + text); }
-  if (!res.ok || data.code !== 1) {
+  if (!data || data.code !== 1) {
     throw new Error(data?.message || 'Delete item failed');
   }
   return data;
@@ -60,20 +42,14 @@ export async function deleteItem(id) {
 
 export function buildImageUrl(path) {
   if (!path) return '';
-  const clean = String(path).trim().replace(/^\/+(https?:\/\/)/i, '$1');
-  if (clean.startsWith('http://') || clean.startsWith('https://')) return clean;
-  const base = (import.meta.env.VITE_API_URL || '').replace(/\/$/, '');
-  return clean.startsWith('/') ? `${base}${clean}` : `${base}/${clean}`;
+  return buildApiUrl(path);
 }
 
 export async function fetchItemsByCategory(category) {
-  const base = getBase();
-  const token = getToken();
   const canteenId = getCanteenIdFromToken();
-  const url = `${base}/api/explore/canteen/${canteenId}/items-by-category/all/${encodeURIComponent(category)}`;
-  const res = await fetch(url, {
-    headers: token ? { Authorization: token } : {}
-  });
+  const res = await apiFetchResponse(
+    `/api/explore/canteen/${canteenId}/items-by-category/all/${encodeURIComponent(category)}`
+  );
   const text = await res.text();
   let data;
   try { data = text ? JSON.parse(text) : {}; } catch { throw new Error('Invalid JSON: ' + text); }
@@ -128,7 +104,6 @@ export async function fetchItemsByCategory(category) {
 
 // Update an existing item via multipart form as per backend curl
 // PATCH /api/Canteen/item/updateData?id={id}
-// headers: { Authorization: <token> }
 // form: images (file, optional), json (stringified JSON with fields e.g. { Price, category, ... })
 export async function updateItem({ id, imageFile, itemJson }) {
   if (!id && id !== 0) throw new Error('Item id is required');
@@ -147,19 +122,12 @@ export async function updateItem({ id, imageFile, itemJson }) {
   }
   form.append('json', JSON.stringify(payload));
 
-  const token = getToken();
-  const res = await fetch(getBase() + `/api/Canteen/item/updateData?id=${encodeURIComponent(id)}` , {
+  const data = await apiFetch(`/api/Canteen/item/updateData?id=${encodeURIComponent(id)}`, {
     method: 'PATCH',
-    headers: {
-      Authorization: token || ''
-    },
     body: form
   });
-  const text = await res.text();
-  let data;
-  try { data = text ? JSON.parse(text) : {}; } catch { throw new Error('Invalid JSON: ' + text); }
-  if (!res.ok || data.code !== 1) {
-    const detail = `Update item failed: status=${res.status} code=${data.code} message=${data.message || 'N/A'} body=${text.slice(0,300)}`;
+  if (!data || data.code !== 1) {
+    const detail = `Update item failed: code=${data?.code} message=${data?.message || 'N/A'}`;
     throw new Error(detail);
   }
   return data.data;
@@ -167,11 +135,7 @@ export async function updateItem({ id, imageFile, itemJson }) {
 
 // Attempt to fetch categories from backend. Tries a list of possible endpoints.
 export async function fetchCategories() {
-  const base = getBase();
-  const token = getToken();
   const canteenId = getCanteenIdFromToken();
-  const headers = { 'Content-Type': 'application/json' };
-  if (token) headers.Authorization = token;
   // Try the canteen-specific endpoints first, then fall back to explore/categories
   const endpoints = [
     `/api/explore/canteen/categories/${canteenId}`,
@@ -184,7 +148,7 @@ export async function fetchCategories() {
   let arr = [];
   for (const ep of endpoints) {
     try {
-      res = await fetch(base + ep, { headers, cache: 'no-store' });
+      res = await apiFetchResponse(ep, { cache: 'no-store' });
       text = await res.text();
       try { data = text ? JSON.parse(text) : {}; } catch { data = null; }
       // If server returned 304 (not modified) and there is no body, try local cache
@@ -260,20 +224,12 @@ export async function addCategory({ name, startTime, endTime }) {
       endTime: norm(endTime)
     }
   };
-  const token = getToken();
-  const res = await fetch(getBase() + '/api/Canteen/item/add-category', {
+  const data = await apiFetch('/api/Canteen/item/add-category', {
     method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: token || ''
-    },
     body: JSON.stringify(payload)
   });
-  const text = await res.text();
-  let data;
-  try { data = text ? JSON.parse(text) : {}; } catch { throw new Error('Invalid JSON: ' + text); }
-  if (!res.ok || data.code !== 1) {
-    throw new Error(`Add category failed: status=${res.status} code=${data.code} message=${data.message || 'N/A'} body=${text.slice(0,200)}`);
+  if (!data || data.code !== 1) {
+    throw new Error(`Add category failed: code=${data?.code} message=${data?.message || 'N/A'}`);
   }
   return data.data;
 }
@@ -301,21 +257,13 @@ export async function updateCategory(originalName, { name, startTime, endTime })
     categoryName: originalName,
     newData
   };
-  const token = getToken();
   // Use same Canteen casing as other endpoints to avoid case-sensitive 404s
-  const res = await fetch(getBase() + '/api/Canteen/item/edit-category', {
+  const data = await apiFetch('/api/Canteen/item/edit-category', {
     method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: token || ''
-    },
     body: JSON.stringify(payload)
   });
-  const text = await res.text();
-  let data;
-  try { data = text ? JSON.parse(text) : {}; } catch { throw new Error('Invalid JSON: ' + text); }
-  if (!res.ok || data.code !== 1) {
-    throw new Error(`Update category failed: status=${res.status} code=${data.code} message=${data.message || 'N/A'} body=${text.slice(0,200)}`);
+  if (!data || data.code !== 1) {
+    throw new Error(`Update category failed: code=${data?.code} message=${data?.message || 'N/A'}`);
   }
   return data.data;
 }
@@ -323,20 +271,15 @@ export async function updateCategory(originalName, { name, startTime, endTime })
 // Delete category and cleanup associated local cache
 export async function deleteCategory(categoryName) {
   if (!categoryName) throw new Error('Category name required');
-  const token = getToken();
-  const res = await fetch(getBase() + `/api/Canteen/item/delete-category?categoryName=${encodeURIComponent(categoryName)}`, {
-    method: 'DELETE',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: token || ''
-    },
-    body: JSON.stringify({ categoryName })
-  });
-  const text = await res.text();
-  let data;
-  try { data = text ? JSON.parse(text) : {}; } catch { throw new Error('Invalid JSON: ' + text); }
-  if (!res.ok || data.code !== 1) {
-    throw new Error(data?.message || `Delete category failed: status=${res.status}`);
+  const data = await apiFetch(
+    `/api/Canteen/item/delete-category?categoryName=${encodeURIComponent(categoryName)}`,
+    {
+      method: 'DELETE',
+      body: JSON.stringify({ categoryName })
+    }
+  );
+  if (!data || data.code !== 1) {
+    throw new Error(data?.message || 'Delete category failed');
   }
 
   // Clear local caches for this category

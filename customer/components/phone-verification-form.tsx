@@ -9,6 +9,7 @@ import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group"
 import { useToast } from "@/components/ui/use-toast"
 import { useAuth } from "@/hooks/use-auth"
 import { useRouter, useSearchParams } from "next/navigation"
+import { apiFetch, apiFetchResponse, API_ENDPOINTS, getToken } from "@/lib/api"
 
 export default function PhoneVerificationForm() {
   const [phoneNo, setPhoneNo] = useState("")
@@ -46,8 +47,7 @@ export default function PhoneVerificationForm() {
     console.log("Submitting user profile data...")
     
     try {
-      // Get token from localStorage
-      const token = localStorage.getItem("auth_token")
+      const token = getToken()
       
       if (!token) {
         console.error("No auth token found when submitting form")
@@ -71,38 +71,13 @@ export default function PhoneVerificationForm() {
       
       console.log("Submitting payload:", payload)
       
-      // Send data to external API exactly like the provided curl
-      const response = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/api/User/auth/fill-user-data`, {
+      const data = await apiFetch(API_ENDPOINTS.FILL_USER_DATA, {
         method: "POST",
-        headers: {
-          // Raw token, no "Bearer " prefix
-          Authorization: token,
-          "Content-Type": "application/json",
-        },
         body: JSON.stringify({
           ...payload,
-          // Ensure phoneNo is numeric as in the curl example
           phoneNo: Number(phoneNo),
         }),
       })
-      
-      if (!response.ok) {
-        const errorText = await response.text()
-        console.error(`API error (${response.status}):`, errorText)
-        let errorMessage = "Failed to submit user data"
-        
-        try {
-          const errorData = JSON.parse(errorText)
-          errorMessage = errorData.message || errorMessage
-        } catch (e) {
-          // If parsing fails, use the error text as is
-          errorMessage = errorText || errorMessage
-        }
-        
-        throw new Error(errorMessage)
-      }
-      
-      const data = await response.json()
       console.log("Profile update success:", data)
       
   // Show success message
@@ -125,9 +100,10 @@ export default function PhoneVerificationForm() {
           const itemId = Number(pending?.itemId)
           const canteenId = pending?.canteenId
           if (itemId && canteenId) {
-            const baseUrl = (process.env.NEXT_PUBLIC_API_URL || "").replace(/\/$/, "")
-            const addUrl = `${baseUrl}/api/user/cart/addToCart?id=${encodeURIComponent(String(itemId))}&quantity=1`
-            const resp = await fetch(addUrl, { method: "GET", headers: { Authorization: token }, cache: "no-store" })
+            const resp = await apiFetchResponse(
+              `${API_ENDPOINTS.CART_ADD}?id=${encodeURIComponent(String(itemId))}&quantity=1`,
+              { method: "GET", cache: "no-store" },
+            )
             if (resp.ok) {
               sessionStorage.removeItem("pendingAddToCart")
               router.push(`/canteen/${canteenId}`)

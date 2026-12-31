@@ -18,6 +18,7 @@ import { Switch } from "@/components/ui/switch"
 import { useAuth } from "@/hooks/use-auth"
 import { useRouter } from "next/navigation"
 import { Slider } from "@/components/ui/slider"
+import { apiFetch, API_BASE_URL, API_ENDPOINTS } from "@/lib/api"
 import { FREECANE_ENABLED } from "@/lib/utils"
 import { motion, AnimatePresence } from "framer-motion"
 
@@ -37,7 +38,7 @@ export default function CartPage() {
   const [couponInput, setCouponInput] = useState("")
   const [flashCoupon, setFlashCoupon] = useState<string | null>(null)
   const [celebrate, setCelebrate] = useState(false)
-  const baseUrl = (process.env.NEXT_PUBLIC_API_URL || "").replace(/\/$/, "")
+  const baseUrl = API_BASE_URL
 
   // FREECANE daily start time: 3:15 PM local time
   const isAfterFreecaneStart = () => {
@@ -118,8 +119,10 @@ export default function CartPage() {
       await Promise.all(
         items.map(async (it) => {
           try {
-            const res = await fetch(`${baseUrl}/api/explore/item?item_id=${encodeURIComponent(String(it.id))}`, { cache: "no-store" })
-            const json = await res.json().catch(() => ({} as any))
+            const json = await apiFetch(`${API_ENDPOINTS.ITEM}?item_id=${encodeURIComponent(String(it.id))}`, {
+              auth: false,
+              cache: "no-store",
+            })
             const code = typeof json?.code === "number" ? json.code : 1
             if (code !== 1) {
               const msg = (json?.message as string) || "Item unavailable at this time."

@@ -21,6 +21,7 @@ import {
 } from "@/components/ui/alert-dialog"
 import CartIcon from "@/components/cart-icon"
 import { isOpenNow } from "@/lib/utils"
+import { apiFetch, API_BASE_URL, API_ENDPOINTS, getToken } from "@/lib/api"
 
 type RawItem = {
   ItemId: number
@@ -81,9 +82,7 @@ export default function CategoryPage() {
   const [showClearConfirm, setShowClearConfirm] = useState(false)
   const [pendingAddItem, setPendingAddItem] = useState<any | null>(null)
 
-  const baseUrl = (process.env.NEXT_PUBLIC_API_URL || "").replace(/\/$/, "")
-  const getToken = () =>
-    (typeof window !== "undefined" && (localStorage.getItem("auth_token") || localStorage.getItem("token"))) || null
+  const baseUrl = API_BASE_URL
 
   useEffect(() => {
     try {
@@ -100,22 +99,18 @@ export default function CategoryPage() {
       setLoading(true)
       setError(null)
       try {
-        const base = process.env.NEXT_PUBLIC_API_URL?.replace(/\/$/, "") || ""
-        const res = await fetch(`${base}/api/explore/get/items-by-category/${encodeURIComponent(categoryName)}`, {
+        const json: ItemsResponse = await apiFetch(API_ENDPOINTS.ITEMS_BY_CATEGORY(categoryName), {
+          auth: false,
           cache: "no-store",
         })
-        if (!res.ok) throw new Error(`Items HTTP ${res.status}`)
-  const json: ItemsResponse = await res.json()
-  if (json.code !== 1 || !Array.isArray(json.data)) throw new Error(json.message || "Failed items fetch")
-  const avail = Array.isArray(json.data) ? json.data : []
+        if (json.code !== 1 || !Array.isArray(json.data)) throw new Error(json.message || "Failed items fetch")
+        const avail = Array.isArray(json.data) ? json.data : []
         const uniqueCIds = Array.from(new Set(avail.map((it) => it.canteenId)))
         // fetch canteen names
         const nameEntries = await Promise.all(
           uniqueCIds.map(async (id) => {
             try {
-              const d = await fetch(`${base}/api/explore/canteen/details/${id}`, { cache: "no-store" })
-              if (!d.ok) throw new Error()
-              const dJson: CanteenResponse = await d.json()
+              const dJson: CanteenResponse = await apiFetch(API_ENDPOINTS.CANTEEN_DETAILS(id), { auth: false, cache: "no-store" })
               return [id, dJson.data?.CanteenName || `Canteen ${id}`] as const
             } catch {
               return [id, `Canteen ${id}`] as const
@@ -157,65 +152,41 @@ export default function CategoryPage() {
   }, [categoryName])
 
   const clearBackendCart = async () => {
-    const token = getToken()
-    if (!token) return
+    if (!getToken()) return
     try {
-      await fetch(`${baseUrl}/api/user/cart/clearCart`, { method: "DELETE", headers: { Authorization: token } })
+      await apiFetch(API_ENDPOINTS.CART_CLEAR, { method: "DELETE" })
     } catch {}
   }
 
   const addBackendToCart = async (itemId: number, quantity = 1) => {
-    const token = getToken()
-    if (!token) throw new Error("Not authenticated")
-    const url = `${baseUrl}/api/user/cart/addToCart?id=${encodeURIComponent(String(itemId))}&quantity=${encodeURIComponent(String(quantity))}`
-    const res = await fetch(url, { method: "GET", headers: { Authorization: token }, cache: "no-store" })
-    if (!res.ok) throw new Error(await res.text())
-    const json = await safeJson(res)
+    if (!getToken()) throw new Error("Not authenticated")
+    const json = await apiFetch(
+      `${API_ENDPOINTS.CART_ADD}?id=${encodeURIComponent(String(itemId))}&quantity=${encodeURIComponent(String(quantity))}`,
+      { method: "GET", cache: "no-store" },
+    )
     if (json && typeof json.code === "number" && json.code !== 1) {
       throw new Error(String(json.message || "Failed to add to cart"))
     }
   }
 
   const updateBackendCartQuantity = async (itemId: number, quantity: number) => {
-    const token = getToken()
-    if (!token) throw new Error("Not authenticated")
-    const res = await fetch(`${baseUrl}/api/user/cart/updateCart`, {
+    if (!getToken()) throw new Error("Not authenticated")
+    const json = await apiFetch(API_ENDPOINTS.CART_UPDATE, {
       method: "POST",
-      headers: {
-        Authorization: token,
-        "Content-Type": "application/json",
-      },
       body: JSON.stringify({ itemId, quantity }),
     })
-    if (!res.ok) throw new Error(await res.text())
-    const json = await safeJson(res)
     if (json && typeof json.code === "number" && json.code !== 1) {
       throw new Error(String(json.message || "Failed to update cart"))
     }
   }
 
-  // Helper to safely parse JSON without throwing on empty responses
-  async function safeJson(res: Response): Promise<any | null> {
-    const ct = res.headers.get("content-type") || ""
-    if (!ct.includes("application/json")) return null
-    try {
-      return await res.json()
-    } catch {
-      return null
-    }
-  }
-
   const syncLocalCartFromBackend = async () => {
-    const token = getToken()
-    if (!token) return
+    if (!getToken()) return
     try {
-      const res = await fetch(`${baseUrl}/api/user/cart/getCartItems`, {
+      const data = await apiFetch(API_ENDPOINTS.CART_GET, {
         method: "GET",
-        headers: { Authorization: token },
         cache: "no-store",
       })
-      if (!res.ok) return
-      const data = await res.json()
       const payload = data?.data
       if (!payload) return
       clearCart()
@@ -242,19 +213,16 @@ export default function CategoryPage() {
       const token = getToken()
       if (token) {
         try {
-          const res = await fetch(`${baseUrl}/api/user/cart/getCartItems`, { method: "GET", headers: { Authorization: token }, cache: "no-store" })
-          if (res.ok) {
-            const data = await res.json()
-            const meta = data?.data
-            if (meta && Array.isArray(meta.cart) && meta.cart.length > 0) {
-              const backendCanteenId = Number(meta.canteenId)
-              if (!Number.isNaN(backendCanteenId) && !Number.isNaN(Number(item.canteenId))) {
-                different = backendCanteenId !== Number(item.canteenId)
-              } else {
-                const backendName = String(meta.CanteenName || meta.canteenName || "").toLowerCase()
-                const currentName = String(item.canteen || "").toLowerCase()
-                if (backendName && currentName) different = backendName !== currentName
-              }
+          const data = await apiFetch(API_ENDPOINTS.CART_GET, { method: "GET", cache: "no-store" })
+          const meta = data?.data
+          if (meta && Array.isArray(meta.cart) && meta.cart.length > 0) {
+            const backendCanteenId = Number(meta.canteenId)
+            if (!Number.isNaN(backendCanteenId) && !Number.isNaN(Number(item.canteenId))) {
+              different = backendCanteenId !== Number(item.canteenId)
+            } else {
+              const backendName = String(meta.CanteenName || meta.canteenName || "").toLowerCase()
+              const currentName = String(item.canteen || "").toLowerCase()
+              if (backendName && currentName) different = backendName !== currentName
             }
           }
         } catch {}
@@ -290,13 +258,10 @@ export default function CategoryPage() {
       // check existing qty from backend
       let existingQty = 0
       try {
-        const res = await fetch(`${baseUrl}/api/user/cart/getCartItems`, { method: "GET", headers: { Authorization: token }, cache: "no-store" })
-        if (res.ok) {
-          const data = await safeJson(res)
-          const arr: any[] = Array.isArray(data?.data?.cart) ? data.data.cart : []
-          const found = arr.find((it) => Number(it.ItemId) === Number(item.id))
-          if (found) existingQty = Number(found.quantity ?? 1) || 1
-        }
+        const data = await apiFetch(API_ENDPOINTS.CART_GET, { method: "GET", cache: "no-store" })
+        const arr: any[] = Array.isArray(data?.data?.cart) ? data.data.cart : []
+        const found = arr.find((it) => Number(it.ItemId) === Number(item.id))
+        if (found) existingQty = Number(found.quantity ?? 1) || 1
       } catch {}
       if (existingQty > 0) await updateBackendCartQuantity(Number(item.id), existingQty + 1)
       else await addBackendToCart(item.id, 1)
@@ -331,12 +296,9 @@ export default function CategoryPage() {
         await updateBackendCartQuantity(Number(item.id), next)
       } else {
         try {
-          const res = await fetch(`${baseUrl}/api/user/cart/removeItemCart?id=${encodeURIComponent(String(item.id))}`, {
+          const json = await apiFetch(`${API_ENDPOINTS.CART_REMOVE}?id=${encodeURIComponent(String(item.id))}`, {
             method: "DELETE",
-            headers: { Authorization: token },
           })
-          if (!res.ok) throw new Error(await res.text())
-          const json = await safeJson(res)
           if (json && typeof json.code === "number" && json.code !== 1) throw new Error(String(json.message || "Failed to remove item"))
         } catch {}
       }

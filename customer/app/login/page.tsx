@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card"
 import { ArrowLeft } from "lucide-react"
 import { useSearchParams } from "next/navigation"
+import { apiFetchResponse, API_ENDPOINTS, setToken } from "@/lib/api"
 
 export default function LoginPage() {
   const [isLoading, setIsLoading] = useState(false)
@@ -77,30 +78,19 @@ export default function LoginPage() {
       setIsLoading(true)
       setError("")
       try {
-        const base = (process.env.NEXT_PUBLIC_API_URL || "").replace(/\/$/, "")
-        const fullUrl = `${base}/api/User/auth/login-oauth`
-
-        const controller = new AbortController()
-        const timeoutId = setTimeout(() => controller.abort(), 30000)
-
         let res: Response
 
         try {
-          res = await fetch(fullUrl, {
+          res = await apiFetchResponse(API_ENDPOINTS.LOGIN_OAUTH, {
             method: "POST",
-            headers: { 
-              "Content-Type": "application/json", 
-              "Accept": "application/json"
-            },
+            auth: false,
             body: JSON.stringify({ code }),
-            signal: controller.signal,
+            timeoutMs: 30000,
             cache: "no-cache",
           })
         } catch (fetchErr: any) {
           console.error(`Fetch error: ${fetchErr?.message || "Unknown error"}`)
           throw new Error(`OAuth request failed: ${fetchErr?.message || "Network error"}`)
-        } finally {
-          clearTimeout(timeoutId)
         }
 
         if (!res.ok) {
@@ -120,8 +110,7 @@ export default function LoginPage() {
         }
 
         try {
-          localStorage.setItem("token", data.token)
-          localStorage.setItem("auth_token", data.token)
+          setToken(data.token)
 
           const normalizedUser = {
             id: String(data.user.userId),

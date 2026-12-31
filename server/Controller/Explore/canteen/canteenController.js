@@ -2,6 +2,7 @@ const db = require('../../../Config/mysqlDb');
 const itemsCRUD = require('../../../Services/itemsServices/itemsCRUD');
 const canteenHelper = require('../../../Services/Helper/GetCanteenId');
 const { getOrSetCache } = require('../../../Config/redis');
+const { sendSuccess, sendError } = require('../../../utils/apiResponse');
 
 async function getCanteens(req, res) {
   try {
@@ -13,10 +14,10 @@ async function getCanteens(req, res) {
       const results = await Promise.all(canteenPromises);
       return results.filter(Boolean);
     });
-    return res.json({ code: 1, message: 'Canteens Fetched Successfully', data: data || [] });
+    return sendSuccess(res, data || [], 'Canteens Fetched Successfully');
   } catch (err) {
     console.error('getCanteens error:', err);
-    return res.status(500).json({ code: -1, message: 'Internal Server Error.' });
+    return sendError(res, 'Internal Server Error.', 500, -1);
   }
 }
 
@@ -24,7 +25,7 @@ async function getCanteenById(req, res) {
   const canteenId = req.params.canteen_id;
 
   if (!canteenId) {
-    return res.status(400).json({ code: 0, message: 'Canteen Id is required.' });
+    return sendError(res, 'Canteen Id is required.', 400, 0);
   }
 
   try {
@@ -37,13 +38,13 @@ async function getCanteenById(req, res) {
     });
 
     if (!canteen) {
-      return res.status(404).json({ code: 0, message: 'Canteen not found.' });
+      return sendError(res, 'Canteen not found.', 404, 0);
     }
 
-    return res.json({ code: 1, message: 'Canteen data fetched Successfully.', data: canteen });
+    return sendSuccess(res, canteen, 'Canteen data fetched Successfully.');
   } catch (err) {
     console.error('getCanteenById error:', err);
-    return res.status(500).json({ code: -1, message: 'Internal Server error.' });
+    return sendError(res, 'Internal Server error.', 500, -1);
   }
 }
 
@@ -52,10 +53,10 @@ async function getAllCategories(req, res) {
     const categories = await getOrSetCache('explore:categories:all', 3600, async () => {
       return await itemsCRUD.getAllCategories();
     });
-    return res.json({ code: 1, message: 'Categories fetched successfully.', data: categories || [] });
+    return sendSuccess(res, categories || [], 'Categories fetched successfully.');
   } catch (err) {
     console.error('getAllCategories error:', err);
-    return res.status(500).json({ code: -1, message: 'Internal Server Error.' });
+    return sendError(res, 'Internal Server Error.', 500, -1);
   }
 }
 

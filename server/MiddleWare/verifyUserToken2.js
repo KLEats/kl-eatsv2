@@ -1,8 +1,9 @@
 const jwt = require("jsonwebtoken");
+const { sendError } = require("../utils/apiResponse");
 const SECRET_KEY = process.env.SECRET_KEY;
 
 const verifyUserToken = (req, res, next) => {
-    // Prefer Authorization header; accept raw token or "Bearer <token>"
+    // Prefer Authorization header; accept "Bearer <token>" (or raw token for legacy callers)
     let token = req.headers["authorization"];
 
     // Fallback to cookie if needed
@@ -11,7 +12,7 @@ const verifyUserToken = (req, res, next) => {
     }
 
     if (!token) {
-        return res.status(401).json({ error: "Not authenticated" });
+        return sendError(res, "Not authenticated", 401, -1);
     }
 
     // Strip Bearer prefix if present
@@ -25,8 +26,8 @@ const verifyUserToken = (req, res, next) => {
         req.payload = decoded;
         next();
     } catch (error) {
-        return res.status(401).json({ code: -1, message: "Invalid token." });
+        return sendError(res, "Invalid token.", 401, -1);
     }
 }
 
-module.exports =verifyUserToken;
+module.exports = verifyUserToken;

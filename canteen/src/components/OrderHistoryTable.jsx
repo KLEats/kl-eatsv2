@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { getToken } from '../api/auth';
+import { apiFetch } from '../api/client';
 import { formatOrderDateTime } from '../utils/timeUtils';
 
 // Simple in-memory cache for usernames
@@ -22,14 +22,7 @@ const UserIdCell = ({ userId }) => {
     }
     setLoading(true);
     try {
-      const base = import.meta.env.VITE_API_URL || '';
-      const token = getToken();
-      const headers = token ? { Authorization: token } : {};
-      const url = `${base}/api/Canteen/user/get-user-details?userId=${encodeURIComponent(userId)}`;
-      const res = await fetch(url, { headers });
-      const text = await res.text();
-      let body = null;
-      try { body = text ? JSON.parse(text) : null; } catch { body = text; }
+      const body = await apiFetch(`/api/Canteen/user/get-user-details?userId=${encodeURIComponent(userId)}`);
       let found = null;
       if (body) {
         if (body.name) found = body.name;

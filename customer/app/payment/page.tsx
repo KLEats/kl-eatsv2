@@ -18,6 +18,7 @@ import { useAuth } from "@/hooks/use-auth"
 import { useRouter, useSearchParams } from "next/navigation"
 import { motion } from "framer-motion"
 import { FREECANE_ENABLED } from "@/lib/utils"
+import { apiFetch, API_BASE_URL, API_ENDPOINTS, getToken } from "@/lib/api"
 // Removed interactive slider; time is selected on the cart page
 
 export default function PaymentPage() {
@@ -153,24 +154,22 @@ export default function PaymentPage() {
   const hasPackaging = items.some((it) => !!it.packaging)
 
   // Backend cart helpers (ensure server cart matches local before placing order)
-  const baseUrl = (process.env.NEXT_PUBLIC_API_URL || "").replace(/\/$/, "")
-  const getToken = () =>
-    (typeof window !== "undefined" && (localStorage.getItem("auth_token") || localStorage.getItem("token"))) || null
+  const baseUrl = API_BASE_URL
 
   const clearBackendCart = async () => {
-    const token = getToken()
-    if (!token) return
+    if (!getToken()) return
     try {
-      await fetch(`${baseUrl}/api/user/cart/clearCart`, { method: "DELETE", headers: { Authorization: token } })
+      await apiFetch(API_ENDPOINTS.CART_CLEAR, { method: "DELETE" })
     } catch {}
   }
 
   const addBackendToCart = async (itemId: number, quantity = 1) => {
-    const token = getToken()
-    if (!token) return
+    if (!getToken()) return
     try {
-      const url = `${baseUrl}/api/user/cart/addToCart?id=${encodeURIComponent(String(itemId))}&quantity=${encodeURIComponent(String(quantity))}`
-      await fetch(url, { method: "GET", headers: { Authorization: token }, cache: "no-store" })
+      await apiFetch(
+        `${API_ENDPOINTS.CART_ADD}?id=${encodeURIComponent(String(itemId))}&quantity=${encodeURIComponent(String(quantity))}`,
+        { method: "GET", cache: "no-store" },
+      )
     } catch {}
   }
 
@@ -247,20 +246,11 @@ export default function PaymentPage() {
           const orderType = isPackagingSelected ? "pickup" : "dinein"
           const gateway = "cashfree"
 
-          const res = await fetch(`${baseUrl}/api/User/order/placeOrder`, {
+          const data = await apiFetch(API_ENDPOINTS.PLACE_ORDER, {
             method: "POST",
-            headers: {
-              Authorization: token,
-              "Content-Type": "application/json",
-            },
             body: JSON.stringify({ orderType, deliveryTime, coupons, gateway }),
           })
-          if (!res.ok) {
-            const errText = await res.text().catch(() => "")
-            throw new Error(`placeOrder failed (${res.status}) ${errText}`)
-          }
           try {
-            const data = await res.json()
 
             // If backend indicates failure (even with HTTP 200), stop and alert the user
             const apiCode = typeof data?.code === "number" ? data.code : 1

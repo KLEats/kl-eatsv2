@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button"
 import BottomNavigation from "@/components/bottom-navigation"
 import PageHeader from "@/components/page-header"
 import { CANTEEN_NAMES, formatOrderDateTime } from "@/lib/utils"
+import { apiFetch, API_ENDPOINTS, getToken } from "@/lib/api"
 
 type AnyOrder = Record<string, any>
 
@@ -24,33 +25,14 @@ export default function OrdersPage() {
       try {
         setLoading(true)
         setError(null)
-        const token =
-          (typeof window !== "undefined" && (localStorage.getItem("auth_token") || localStorage.getItem("token"))) ||
-          null
-        if (!token) {
+        if (!getToken()) {
           router.push("/login")
           return
         }
-        const base = (process.env.NEXT_PUBLIC_API_URL || "").replace(/\/$/, "")
-        const url = `${base}/api/User/order/getOrders?requestOffset=0`
-        const res = await fetch(url, {
+        const data = await apiFetch(`${API_ENDPOINTS.ORDERS}?requestOffset=0`, {
           method: "GET",
-          headers: {
-            // Backend expects raw token (no Bearer prefix)
-            Authorization: token,
-          },
           cache: "no-store",
         })
-        const text = await res.text()
-        if (!res.ok) {
-          throw new Error(text || `HTTP ${res.status}`)
-        }
-        let data: any
-        try {
-          data = JSON.parse(text)
-        } catch {
-          throw new Error("Invalid JSON response")
-        }
         // Support multiple shapes: [..], { data: [...] }, { data: { items: [...] } }, { items: [...] }, { orders: [...] }
         let list: AnyOrder[] = []
         if (Array.isArray(data)) {

@@ -1,30 +1,27 @@
 import React from 'react';
+import { apiFetch } from '../api/client';
 
 // Displays item using backend schema fields.
 const MenuItemCard = ({ item, onEdit, onStockToggle }) => {
   const updateStock = async (itemId, newAva) => {
     try {
-      const base = import.meta.env.VITE_API_URL || '';
-      const url = `${base}/api/Canteen/item/updateData?id=${itemId}`;
-      const token = localStorage.getItem('authToken'); // Assuming token is stored in localStorage
       const body = new FormData();
       body.append('json', JSON.stringify({ ava: newAva })); // Send as form-data with key 'json'
-      const headers = token ? { Authorization: token } : {};
 
-      const response = await fetch(url, { method: 'PATCH', headers, body });
-      const result = await response.json();
-      console.log('Full response:', result); // Log the full response for debugging
+      const result = await apiFetch(`/api/Canteen/item/updateData?id=${encodeURIComponent(itemId)}`, {
+        method: 'PATCH',
+        body,
+      });
 
       if (result.code === 1) {
-        console.log('Stock updated successfully:', result.message);
         onStockToggle(itemId, newAva); // Update parent state or re-fetch items
       } else {
         console.error('Failed to update stock:', result.message);
-        alert(`Failed to update stock: ${result.message}`); // Provide more descriptive error message
+        alert(`Failed to update stock: ${result.message}`);
       }
     } catch (error) {
       console.error('Error updating stock:', error);
-      alert('An error occurred while updating stock. Please try again.');
+      alert(error?.message || 'An error occurred while updating stock. Please try again.');
     }
   };
 

@@ -28,6 +28,8 @@ app.post('/cashfree/webhook', express.raw({ type: '*/*' }), cashfreeWebhook);
 app.use(bodyParser.json());
 app.use(bodyParser.urlencoded({ extended: false }));
 app.use(cookieParser());
+const { attachApiResponseHelpers, sendError } = require('./utils/apiResponse');
+app.use(attachApiResponseHelpers);
 const allowedOriginsEnv = process.env.ALLOWED_ORIGINS || "http://localhost:3000,http://localhost:5173";
 const allowedOrigins = allowedOriginsEnv === "*"
   ? "*"
@@ -258,12 +260,18 @@ app.use('*', (req, res) => {
   console.log(`Method: ${req.method}`);
   console.log(`URL: ${req.url}`);
   console.log(`Original URL: ${req.originalUrl}`);
-  res.status(404).json({
-    error: "Route not found",
+  return sendError(res, "This route is not defined in the application", 404, 0, {
     method: req.method,
     url: req.url,
-    message: "This route is not defined in the application"
   });
+});
+
+// Global error handler
+app.use((err, req, res, next) => {
+  console.error("Unhandled server error:", err);
+  if (res.headersSent) return next(err);
+  const status = err?.status || err?.statusCode || 500;
+  return sendError(res, err?.message || "Internal server error", status, -1);
 });
 
 

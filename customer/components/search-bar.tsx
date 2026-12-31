@@ -12,6 +12,7 @@ import { useRouter } from "next/navigation"
 // Backend-powered search; no local service needed
 import { motion, AnimatePresence } from "framer-motion"
 import Image from "next/image"
+import { apiFetch, API_BASE_URL, API_ENDPOINTS, getToken } from "@/lib/api"
 
 interface SearchBarProps {
   value?: string
@@ -37,7 +38,7 @@ export default function SearchBar({
   const searchRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLInputElement>(null)
 
-  const baseUrl = (process.env.NEXT_PUBLIC_API_URL || "").replace(/\/$/, "")
+  const baseUrl = API_BASE_URL
 
   // Cache canteenId -> canteenName to avoid repeated detail fetches
   const [canteenNameCache, setCanteenNameCache] = useState<Record<number, string>>(() => {
@@ -72,10 +73,10 @@ export default function SearchBar({
       if (query.trim() && showSuggestions) {
         setIsLoading(true)
         try {
-          const url = `${baseUrl}/api/explore/search/items?q=${encodeURIComponent(query)}&available_now=true&offset=0&limit=50`
-          const res = await fetch(url, { cache: "no-store" })
-          if (!res.ok) throw new Error(`Search HTTP ${res.status}`)
-          const json = await res.json()
+          const json = await apiFetch(
+            `/api/explore/search/items?q=${encodeURIComponent(query)}&available_now=true&offset=0&limit=50`,
+            { auth: false, cache: "no-store" },
+          )
           const raw = Array.isArray(json?.data) ? json.data : []
           let mapped = raw.map((it: any) => ({
             id: it.ItemId,
@@ -100,8 +101,7 @@ export default function SearchBar({
             await Promise.all(
               toFetch.map(async (id) => {
                 try {
-                  const d = await fetch(`${baseUrl}/api/explore/canteen/details/${id}`, { cache: "no-store" })
-                  const j = await d.json().catch(() => ({} as any))
+                  const j = await apiFetch(API_ENDPOINTS.CANTEEN_DETAILS(id), { auth: false, cache: "no-store" })
                   const name = j?.data?.CanteenName || `Canteen ${id}`
                   entries.push([id, name])
                 } catch {
@@ -176,30 +176,23 @@ export default function SearchBar({
   }
 
   // Backend cart helpers
-  const getToken = () =>
-    (typeof window !== "undefined" && (localStorage.getItem("auth_token") || localStorage.getItem("token"))) || null
-
   const addBackendToCart = async (itemId: number, quantity = 1) => {
-    const token = getToken()
-    if (!token) throw new Error("Not authenticated")
-    const url = `${baseUrl}/api/user/cart/addToCart?id=${encodeURIComponent(String(itemId))}&quantity=${encodeURIComponent(String(quantity))}`
-    const res = await fetch(url, { method: "GET", headers: { Authorization: token }, cache: "no-store" })
-    if (!res.ok) throw new Error(await res.text())
+    if (!getToken()) throw new Error("Not authenticated")
+    await apiFetch(
+      `${API_ENDPOINTS.CART_ADD}?id=${encodeURIComponent(String(itemId))}&quantity=${encodeURIComponent(String(quantity))}`,
+      { method: "GET", cache: "no-store" },
+    )
   }
 
   const clearBackendCart = async () => {
-    const token = getToken()
-    if (!token) return
-    await fetch(`${baseUrl}/api/user/cart/clearCart`, { method: "DELETE", headers: { Authorization: token } })
+    if (!getToken()) return
+    await apiFetch(API_ENDPOINTS.CART_CLEAR, { method: "DELETE" })
   }
 
   const getBackendCartMeta = async (): Promise<{ hasItems: boolean; canteenId?: number } | null> => {
-    const token = getToken()
-    if (!token) return null
+    if (!getToken()) return null
     try {
-      const res = await fetch(`${baseUrl}/api/user/cart/getCartItems`, { method: "GET", headers: { Authorization: token }, cache: "no-store" })
-      if (!res.ok) return null
-      const data = await res.json().catch(() => ({}))
+      const data = await apiFetch(API_ENDPOINTS.CART_GET, { method: "GET", cache: "no-store" })
       const arr: any[] = Array.isArray(data?.data?.cart) ? data.data.cart : []
       const cid = Number(data?.data?.canteenId)
       const hasItems = arr.length > 0

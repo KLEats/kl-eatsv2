@@ -2,6 +2,7 @@
 
 import type React from "react"
 import { createContext, useContext, useEffect, useState } from "react"
+import { apiFetch, API_ENDPOINTS, clearToken, getToken, setToken } from "@/lib/api"
 
 export type UserRole = "student" | "staff" | "customer"
 
@@ -72,32 +73,21 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [user, isInitialized])
 
   const login = (userData: User, token?: string) => {
-    if (token && typeof window !== "undefined") {
-      localStorage.setItem("token", token)
-      localStorage.setItem("auth_token", token)
+    if (token) {
+      setToken(token)
     }
     setUser(userData)
   }
 
   const logout = () => {
     try {
-      const token =
-        (typeof window !== "undefined" && (localStorage.getItem("auth_token") || localStorage.getItem("token"))) ||
-        undefined
-
-      const apiUrl = (process.env.NEXT_PUBLIC_API_URL || "").replace(/\/$/, "")
-      if (token) {
-        const url = `${apiUrl}/api/User/auth/logout`
-        fetch(url, {
-          method: "GET",
-          headers: { Authorization: token },
-        }).catch(() => {})
+      if (getToken()) {
+        apiFetch(API_ENDPOINTS.LOGOUT, { method: "GET" }).catch(() => {})
       }
     } catch (e) {
     } finally {
+      clearToken()
       if (typeof window !== "undefined") {
-        localStorage.removeItem("auth_token")
-        localStorage.removeItem("token")
         localStorage.removeItem("user")
       }
       setUser(null)
@@ -114,15 +104,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const signup = async (name: string, email: string, studentId: string, password?: string) => {
     try {
-      const apiUrl = (process.env.NEXT_PUBLIC_API_URL || "").replace(/\/$/, "")
-      const res = await fetch(`${apiUrl}/api/User/auth/dev-login`, {
+      const data = await apiFetch(API_ENDPOINTS.DEV_LOGIN, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        auth: false,
         body: JSON.stringify({ email, name }),
       })
-      if (!res.ok) return false
-      const data = await res.json()
-      if (data.token) {
+      if (data?.token) {
         login({ id: data.user.userId, name: data.user.name, email: data.user.email, role: "customer" }, data.token)
         return true
       }

@@ -15,6 +15,7 @@ import { Moon, Sun, User, LogOut, Edit } from "lucide-react"
 // import { format } from "date-fns" // removed with history
 import { useAuth } from "@/hooks/use-auth"
 import { useRouter } from "next/navigation"
+import { apiFetch, API_ENDPOINTS } from "@/lib/api"
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group"
@@ -69,16 +70,11 @@ export default function AccountPage() {
     if (!mounted || fetchedRef.current) return
     fetchedRef.current = true
     try {
-      const token = typeof window !== "undefined" ? localStorage.getItem("auth_token") : null
-      if (!token) return
       const run = async () => {
-        const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/api/User/auth/get-user-data`, {
-          method: "GET",
-          headers: { Authorization: token },
-        })
-        if (!res.ok) return
-        const data = await res.json()
-        if (data?.data) setBackendProfile(data.data)
+        try {
+          const data = await apiFetch(API_ENDPOINTS.GET_USER_DATA, { method: "GET" })
+          if (data?.data) setBackendProfile(data.data)
+        } catch {}
       }
       void run()
     } catch {}
@@ -111,8 +107,6 @@ export default function AccountPage() {
     if (!user) return
     try {
       setIsSaving(true)
-      const token = typeof window !== "undefined" ? localStorage.getItem("auth_token") : null
-      if (!token) return
       const payload: any = {
         name: editName,
         email: editEmail,
@@ -124,23 +118,11 @@ export default function AccountPage() {
       // prune undefined
       Object.keys(payload).forEach((k) => payload[k] === undefined && delete payload[k])
 
-      const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/api/User/auth/edit-user-data`, {
+      const json = await apiFetch(API_ENDPOINTS.EDIT_USER_DATA, {
         method: "PUT",
-        headers: {
-          Authorization: token,
-          "Content-Type": "application/json",
-        },
         body: JSON.stringify(payload),
       })
-      const text = await res.text()
-      if (!res.ok) {
-        console.error("Edit failed", res.status, text)
-        throw new Error(text || `Edit failed (${res.status})`)
-      }
-      try {
-        const json = JSON.parse(text)
-        if (json?.data) setBackendProfile(json.data)
-      } catch {}
+      if (json?.data) setBackendProfile(json.data)
       setIsEditProfileOpen(false)
     } catch (e) {
       console.error("Edit error:", e)

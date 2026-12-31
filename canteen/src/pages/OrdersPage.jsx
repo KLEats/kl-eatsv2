@@ -1,5 +1,5 @@
 import React, { useState, useMemo, useEffect } from 'react';
-import { getToken } from '../api/auth';
+import { apiFetch } from '../api/client';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import Layout from '../components/Layout';
@@ -146,20 +146,15 @@ const OrdersPage = ({ onLogout, navigateTo, currentPage }) => {
 
   const handleUpdateOrderStatus = async (identifier, newStatus) => {
     try {
-      const base = import.meta.env.VITE_API_URL || '';
-      const url = `${base}/api/Canteen/order/${encodeURIComponent(identifier)}/status`;
-      const token = getToken();
-      const headers = { 'Content-Type': 'application/json', ...(token ? { Authorization: token } : {}) };
-      const resp = await fetch(url, { method: 'PATCH', headers, body: JSON.stringify({ status: newStatus }) });
-      if (!resp.ok) {
-        const text = await resp.text();
-        alert(`Failed to update order: ${text || resp.status}`);
-      } else {
-        setSelectedOrder(null);
-        setReloadTrigger(r => r + 1);
-      }
+      await apiFetch(`/api/Canteen/order/${encodeURIComponent(identifier)}/status`, {
+        method: 'PATCH',
+        body: JSON.stringify({ status: newStatus }),
+      });
+      setSelectedOrder(null);
+      setReloadTrigger(r => r + 1);
     } catch (err) {
       console.error('handleUpdateOrderStatus error', err);
+      alert(`Failed to update order: ${err?.message || err}`);
       setSelectedOrder(null);
     }
   };
@@ -241,20 +236,13 @@ const OrdersPage = ({ onLogout, navigateTo, currentPage }) => {
     };
 
     const fetchOrdersForStatus = async (statusKey, startDate, endDate, offset = 0, limit = 50) => {
-      const base = import.meta.env.VITE_API_URL || '';
-      const token = getToken();
-      const headers = token ? { Authorization: token } : {};
       if (!STATUS_ENDPOINTS[statusKey]) return [];
-      let url = `${base}${STATUS_ENDPOINTS[statusKey]}?offset=${offset}&limit=${limit}`;
+      let path = `${STATUS_ENDPOINTS[statusKey]}?offset=${offset}&limit=${limit}`;
       if (statusKey === 'charged') {
-        if (startDate) url += `&start=${encodeURIComponent(startDate)}`;
-        if (endDate) url += `&end=${encodeURIComponent(endDate)}`;
+        if (startDate) path += `&start=${encodeURIComponent(startDate)}`;
+        if (endDate) path += `&end=${encodeURIComponent(endDate)}`;
       }
-      const res = await fetch(url, { headers });
-      const text = await res.text();
-      let body = null;
-      try { body = text ? JSON.parse(text) : null; } catch { body = text; }
-      if (!res.ok) throw new Error(`${statusKey} fetch failed: ${res.status}`);
+      const body = await apiFetch(path);
       let list = [];
       if (Array.isArray(body)) list = body;
       else if (Array.isArray(body?.orders)) list = body.orders;
@@ -267,18 +255,12 @@ const OrdersPage = ({ onLogout, navigateTo, currentPage }) => {
     };
 
     const fetchAllOrdersList = async (startDate, endDate, offset = 0, limit = 20) => {
-      const base = import.meta.env.VITE_API_URL || '';
-      const token = getToken();
-      const headers = token ? { Authorization: token } : {};
       const start = startDate ? encodeURIComponent(startDate) : '';
       const end = endDate ? encodeURIComponent(endDate) : '';
-      let url = `${base}/api/Canteen/order/list?offset=${offset}&limit=${limit}`;
-      if (start) url += `&start=${start}`;
-      if (end) url += `&end=${end}`;
-      const res = await fetch(url, { headers });
-      const text = await res.text();
-      let body = null; try { body = text ? JSON.parse(text) : null; } catch { body = text; }
-      if (!res.ok) throw new Error(`list fetch failed: ${res.status}`);
+      let path = `/api/Canteen/order/list?offset=${offset}&limit=${limit}`;
+      if (start) path += `&start=${start}`;
+      if (end) path += `&end=${end}`;
+      const body = await apiFetch(path);
       let list = [];
       if (Array.isArray(body)) list = body;
       else if (Array.isArray(body?.orders)) list = body.orders;
@@ -377,13 +359,7 @@ const OrdersPage = ({ onLogout, navigateTo, currentPage }) => {
         const fetchItemName = async (itemId) => {
           if (nameCache.has(itemId)) return nameCache.get(itemId);
           try {
-            const baseInner = import.meta.env.VITE_API_URL || '';
-            const tokenInner = getToken();
-            const headersInner = tokenInner ? { Authorization: tokenInner } : {};
-            const urlInner = `${baseInner}/api/explore/item?item_id=${encodeURIComponent(itemId)}`;
-            const r = await fetch(urlInner, { headers: headersInner });
-            const t = await r.text();
-            let b = null; try { b = t ? JSON.parse(t) : null; } catch { b = t; }
+            const b = await apiFetch(`/api/explore/item?item_id=${encodeURIComponent(itemId)}`);
             let name = null;
             if (b) {
               if (b.ItemName) name = b.ItemName; else if (b.name) name = b.name;
@@ -412,13 +388,7 @@ const OrdersPage = ({ onLogout, navigateTo, currentPage }) => {
         if (userIdsToFetch.length) {
           await Promise.all(userIdsToFetch.map(async (uid) => {
             try {
-              const baseU = import.meta.env.VITE_API_URL || '';
-              const tokenU = getToken();
-              const headersU = tokenU ? { Authorization: tokenU } : {};
-              const uurl = `${baseU}/api/Canteen/user/get-user-details?userId=${encodeURIComponent(uid)}`;
-              const r = await fetch(uurl, { headers: headersU });
-              const t = await r.text();
-              let b = null; try { b = t ? JSON.parse(t) : null; } catch { b = t; }
+              const b = await apiFetch(`/api/Canteen/user/get-user-details?userId=${encodeURIComponent(uid)}`);
               let details = null;
               if (b) {
                 const src = b.data || b;

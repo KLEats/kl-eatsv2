@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation"
 import PhoneVerificationForm from "@/components/phone-verification-form"
 import { useToast } from "@/hooks/use-toast"
 import LoadingScreen from "@/components/loading-screen"
+import { apiFetch, API_ENDPOINTS, getToken } from "@/lib/api"
 
 export default function PhoneVerificationPage() {
   const [isLoading, setIsLoading] = useState(true)
@@ -12,18 +13,12 @@ export default function PhoneVerificationPage() {
   const router = useRouter()
   const searchParams = useSearchParams()
   const { toast } = useToast()
-  const baseUrl = (process.env.NEXT_PUBLIC_API_URL || "").replace(/\/$/, "")
-
-  // Helpers to resume an in-flight add-to-cart from sessionStorage and go straight to the canteen
-  const getToken = () =>
-    (typeof window !== "undefined" && (localStorage.getItem("auth_token") || localStorage.getItem("token"))) || null
-
   const addBackendToCart = async (itemId: number, quantity = 1) => {
-    const token = getToken()
-    if (!token) throw new Error("Not authenticated")
-    const url = `${baseUrl}/api/user/cart/addToCart?id=${encodeURIComponent(String(itemId))}&quantity=${encodeURIComponent(String(quantity))}`
-    const res = await fetch(url, { method: "GET", headers: { Authorization: token }, cache: "no-store" })
-    if (!res.ok) throw new Error(await res.text().catch(() => `HTTP ${res.status}`))
+    if (!getToken()) throw new Error("Not authenticated")
+    await apiFetch(
+      `${API_ENDPOINTS.CART_ADD}?id=${encodeURIComponent(String(itemId))}&quantity=${encodeURIComponent(String(quantity))}`,
+      { method: "GET", cache: "no-store" },
+    )
   }
 
   const processPendingAdd = async (): Promise<boolean> => {
@@ -47,9 +42,7 @@ export default function PhoneVerificationPage() {
   useEffect(() => {
     const checkPhoneStatus = async () => {
       try {
-        // Get token from localStorage
-  const token = localStorage.getItem("auth_token") || localStorage.getItem("token")
-        
+        const token = getToken()
         if (!token) {
           // Not logged in, redirect to login
           console.log("No auth token found, redirecting to login")
@@ -63,24 +56,10 @@ export default function PhoneVerificationPage() {
         
         console.log("Checking phone verification status...")
         
-  // Call backend directly to check phone status
-  const response = await fetch(`${baseUrl}/api/User/auth/check-phone-status`, {
+        const data = await apiFetch(API_ENDPOINTS.CHECK_PHONE_STATUS, {
           method: "POST",
-          // Backend expects raw token in Authorization header (no Bearer prefix)
-          headers: {
-            Authorization: token,
-          },
-          // Send an empty body like the cURL example
           body: "",
         })
-        
-        if (!response.ok) {
-          const errorText = await response.text().catch(() => "Unknown error")
-          console.error(`Phone status check failed (${response.status}): ${errorText}`)
-          throw new Error(`Failed to check phone status: ${response.status}`)
-        }
-        
-        const data = await response.json().catch(() => ({} as any))
         console.log("Phone status response:", data)
         const code = typeof data?.code === "number" ? data.code : 0
         const isPhoneZero = Boolean(data?.data?.isPhoneZero)

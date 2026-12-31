@@ -7,6 +7,7 @@ import { Progress } from "@/components/ui/progress"
 import { CheckCircle, Loader2 } from "lucide-react"
 import { motion } from "framer-motion"
 import { useToast } from "@/hooks/use-toast"
+import { apiFetch, apiFetchResponse, API_ENDPOINTS, getToken } from "@/lib/api"
 
 export default function PaymentCallbackPage() {
   const router = useRouter()
@@ -15,19 +16,14 @@ export default function PaymentCallbackPage() {
   const [progress, setProgress] = useState(0)
   const [verified, setVerified] = useState(false)
 
-  const baseUrl = useMemo(() => (process.env.NEXT_PUBLIC_API_URL || "").replace(/\/$/, ""), [])
-  const token = useMemo(
-    () => (typeof window !== "undefined" && (localStorage.getItem("auth_token") || localStorage.getItem("token"))) || null,
-    []
-  )
+  const token = useMemo(() => getToken(), [])
 
   // Optional: Attempt to refresh orders to reflect latest status
   const refreshOrders = async () => {
-    if (!baseUrl || !token) return
+    if (!token) return
     try {
-      await fetch(`${baseUrl}/api/User/order/getOrders`, {
+      await apiFetch(API_ENDPOINTS.ORDERS, {
         method: "GET",
-        headers: { Authorization: token },
         cache: "no-store",
       })
     } catch {
@@ -50,14 +46,12 @@ export default function PaymentCallbackPage() {
       }
 
       // Call backend verification endpoint directly
-      const verifyUrl = `${baseUrl}/api/User/payment/cashfree/verify?order_id=${encodeURIComponent(orderId)}`
-      // Debug: surface the URL being called in case of issues
-      try { console.debug("[PaymentCallback] Verifying via:", verifyUrl) } catch {}
+      const verifyPath = `/api/User/payment/cashfree/verify?order_id=${encodeURIComponent(orderId)}`
+      try { console.debug("[PaymentCallback] Verifying via:", verifyPath) } catch {}
       let ok: boolean | undefined = undefined
       try {
-        const res = await fetch(verifyUrl, {
+        const res = await apiFetchResponse(verifyPath, {
           method: "GET",
-          headers: token ? { Authorization: token } : undefined,
           cache: "no-store",
         })
         // Even if non-200, try to read payload for status

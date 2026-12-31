@@ -18,6 +18,7 @@ import { Badge } from "@/components/ui/badge"
 import Image from "next/image"
 import Link from "next/link"
 import SearchBar from "@/components/search-bar"
+import { apiFetch, API_ENDPOINTS } from "@/lib/api"
 import { isOpenNow, formatOperatingHours } from "@/lib/utils"
 import LockOverlay from "@/components/lock-overlay"
 import CartIcon from "@/components/cart-icon"
@@ -332,14 +333,10 @@ export default function Home() {
     let mounted = true
     const loadCanteens = async () => {
       try {
-        const base = process.env.NEXT_PUBLIC_API_URL?.replace(/\/$/, "") || ""
-        const cRes = await fetch(`${base}/api/explore/canteens`, { cache: "no-store" })
-        if (cRes.ok) {
-          const cJson = await cRes.json()
-          if (cJson.code === 1 && Array.isArray(cJson.data) && cJson.data.length > 0) {
-            const sorted = [...cJson.data].sort((a, b) => Number(a.canteenId) - Number(b.canteenId))
-            if (mounted) setCanteens(sorted)
-          }
+        const cJson = await apiFetch(API_ENDPOINTS.CANTEENS, { auth: false, cache: "no-store" })
+        if (cJson?.code === 1 && Array.isArray(cJson.data) && cJson.data.length > 0) {
+          const sorted = [...cJson.data].sort((a, b) => Number(a.canteenId) - Number(b.canteenId))
+          if (mounted) setCanteens(sorted)
         }
       } catch (e) {
         // Fall back gracefully

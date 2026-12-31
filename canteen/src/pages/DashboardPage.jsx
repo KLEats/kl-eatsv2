@@ -6,6 +6,7 @@ import LiveOrderFeed from '../components/LiveOrderFeed';
 import TopSellingItems from '../components/TopSellingItems';
 import OrderDetailModal from '../components/OrderDetailModal';
 import { fetchCanteenProfile, updateCanteenProfile } from '../api/profile';
+import { apiFetch } from '../api/client';
 
 const DashboardPage = ({ onLogout, navigateTo, currentPage }) => {
   const [dashboardData, setDashboardData] = useState({
@@ -99,15 +100,7 @@ const DashboardPage = ({ onLogout, navigateTo, currentPage }) => {
 
   const fetchLiveRevenue = async () => {
     try {
-      const base = import.meta.env.VITE_API_URL || '';
-      const url = `${base}/api/Canteen/order/delivered?offset=0&limit=1000`;
-      const token = localStorage.getItem('authToken');
-      const headers = token ? { Authorization: token } : {};
-      const res = await fetch(url, { headers });
-      const text = await res.text();
-      let body = null;
-      try { body = text ? JSON.parse(text) : null; } catch { body = text; }
-      if (!res.ok) return;
+      const body = await apiFetch('/api/Canteen/order/delivered?offset=0&limit=1000');
 
       let list = [];
       if (Array.isArray(body)) list = body;
@@ -150,15 +143,7 @@ const DashboardPage = ({ onLogout, navigateTo, currentPage }) => {
 
   const fetchPaidOrders = async () => {
     try {
-      const base = import.meta.env.VITE_API_URL || '';
-      const url = `${base}/api/Canteen/order/paid?offset=0&limit=50`;
-      const token = localStorage.getItem('authToken');
-      const headers = token ? { Authorization: token } : {};
-
-      const res = await fetch(url, { method: 'GET', headers });
-      const text = await res.text();
-      let body = null;
-      try { body = text ? JSON.parse(text) : null; } catch { body = text; }
+      const body = await apiFetch('/api/Canteen/order/paid?offset=0&limit=50');
 
       const list = Array.isArray(body?.orders) ? body.orders : (Array.isArray(body?.data) ? body.data : (Array.isArray(body) ? body : []));
 
@@ -173,11 +158,7 @@ const DashboardPage = ({ onLogout, navigateTo, currentPage }) => {
       if (userIdSet.size) {
         await Promise.all(Array.from(userIdSet).map(async (uid) => {
           try {
-            const uurl = `${base}/api/Canteen/user/get-user-details?userId=${encodeURIComponent(uid)}`;
-            const r = await fetch(uurl, { headers });
-            const t = await r.text();
-            let b = null;
-            try { b = t ? JSON.parse(t) : null; } catch { b = t; }
+            const b = await apiFetch(`/api/Canteen/user/get-user-details?userId=${encodeURIComponent(uid)}`);
             let name = null;
             if (b) {
               if (b.name) name = b.name;
@@ -206,11 +187,7 @@ const DashboardPage = ({ onLogout, navigateTo, currentPage }) => {
       if (itemIdSet.size) {
         await Promise.all(Array.from(itemIdSet).map(async (iid) => {
           try {
-            const iurl = `${base}/api/explore/item?item_id=${encodeURIComponent(iid)}`;
-            const r = await fetch(iurl, { headers });
-            const t = await r.text();
-            let b = null;
-            try { b = t ? JSON.parse(t) : null; } catch { b = t; }
+            const b = await apiFetch(`/api/explore/item?item_id=${encodeURIComponent(iid)}`);
             let iname = null;
             if (b) {
               if (b.ItemName) iname = b.ItemName;
@@ -285,14 +262,8 @@ const DashboardPage = ({ onLogout, navigateTo, currentPage }) => {
 
   const fetchTopSelling = async () => {
     try {
-      const base = import.meta.env.VITE_API_URL || '';
-      const token = localStorage.getItem('authToken');
-      const headers = token ? { Authorization: token } : {};
-      const res = await fetch(`${base}/api/explore/get/popular-items`, { headers, method: 'GET' });
-      const text = await res.text();
-      let data = null;
-      try { data = text ? JSON.parse(text) : null; } catch { data = null; }
-      if (!res.ok || data?.code !== 1) return;
+      const data = await apiFetch('/api/explore/get/popular-items', { method: 'GET' });
+      if (!data || data.code !== 1) return;
       const list = Array.isArray(data.data) ? data.data : [];
       const sorted = [...list].sort((a,b) => (b.totalQuantity || 0) - (a.totalQuantity || 0) || (b.orderCount || 0) - (a.orderCount || 0));
       const mapped = sorted.map(entry => ({
@@ -310,28 +281,16 @@ const DashboardPage = ({ onLogout, navigateTo, currentPage }) => {
   // --- Handlers for Modal Actions ---
   const handleUpdateOrderStatus = async (identifier, newStatus) => {
     try {
-      const base = import.meta.env.VITE_API_URL || '';
-      const url = `${base}/api/Canteen/order/${encodeURIComponent(identifier)}/status`;
-      const token = localStorage.getItem('authToken');
-      const headers = { 'Content-Type': 'application/json', ...(token ? { Authorization: token } : {}) };
-
-      const resp = await fetch(url, {
+      await apiFetch(`/api/Canteen/order/${encodeURIComponent(identifier)}/status`, {
         method: 'PATCH',
-        headers,
         body: JSON.stringify({ status: newStatus }),
       });
-
-      if (!resp.ok) {
-        const text = await resp.text();
-        console.error('Failed to update order status', resp.status, text);
-        alert(`Failed to update order: ${text || resp.status}`);
-      } else {
-        fetchPaidOrders();
-        fetchLiveRevenue();
-      }
+      fetchPaidOrders();
+      fetchLiveRevenue();
       handleCloseModal();
     } catch (err) {
       console.error('handleUpdateOrderStatus error', err);
+      alert(`Failed to update order: ${err?.message || err}`);
       handleCloseModal();
     }
   };

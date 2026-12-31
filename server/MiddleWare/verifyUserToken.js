@@ -1,4 +1,5 @@
 const jwt = require("jsonwebtoken");
+const { sendError } = require("../utils/apiResponse");
 const SECRET_KEY = process.env.SECRET_KEY;
 
 const verifyToken = (req, res, next) => {
@@ -9,7 +10,7 @@ const verifyToken = (req, res, next) => {
   }
 
   if (!token) {
-    return res.status(401).json({ error: "Not authenticated" });
+    return sendError(res, "Not authenticated", 401, -1);
   }
 
   if (typeof token === 'string' && token.toLowerCase().startsWith('bearer ')) {
@@ -22,16 +23,8 @@ const verifyToken = (req, res, next) => {
     req.payload = decoded;
     next();
   } catch (error) {
-    return res.status(401).json({ code: -1, message: "Invalid token." });
+    return sendError(res, "Invalid token.", 401, -1);
   }
 };
 
-// const verifyToken=(req,res,next)=>{
-//   const token = req.headers["authorization"];
-//   console.log("Middle Ware",token);
-//   req.payload="Praneeth";
-//   console.log(req);
-//   next();
-// }
-
-module.exports = verifyToken
+module.exports = verifyToken;

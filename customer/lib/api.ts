@@ -1,134 +1,64 @@
-// API configuration and utility functions
-const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || ""
+// Standardized API client for the customer portal
 
-// API endpoints
-export const API_ENDPOINTS = {
-  // Auth endpoints
-  LOGIN: "/auth/login",
-  SIGNUP: "/auth/signup",
-  LOGOUT: "/auth/logout",
-  REFRESH_TOKEN: "/auth/refresh",
+export const TOKEN_KEY = "auth_token"
 
-  // Canteen endpoints
-  CANTEENS: "/canteens",
-  CANTEEN_BY_ID: (id: string) => `/canteens/${id}`,
-  CANTEEN_MENU: (id: string) => `/canteens/${id}/menu`,
-
-  // Menu item endpoints
-  MENU_ITEMS: "/menu-items",
-  MENU_ITEM_BY_ID: (id: string) => `/menu-items/${id}`,
-  CATEGORIES: "/categories",
-
-  // Order endpoints
-  ORDERS: "/orders",
-  ORDER_BY_ID: (id: string) => `/orders/${id}`,
-  USER_ORDERS: (userId: string) => `/users/${userId}/orders`,
-  CANTEEN_ORDERS: (canteenId: string) => `/canteens/${canteenId}/orders`,
-
-  // User endpoints
-  USERS: "/users",
-  USER_PROFILE: (id: string) => `/users/${id}`,
-
-  // Subscription endpoints
-  SUBSCRIPTIONS: "/subscriptions",
-  SUBSCRIPTION_PLANS: "/subscription-plans",
-  USER_SUBSCRIPTION: (userId: string) => `/users/${userId}/subscription`,
+/**
+ * Normalizes a base URL to an origin without a trailing slash or trailing `/api`.
+ * Prevents duplicated `/api/api/...` paths regardless of how NEXT_PUBLIC_API_URL is set.
+ */
+export function normalizeBaseUrl(raw?: string): string {
+  const cleaned = (raw || "").trim().replace(/\/+$/, "")
+  return cleaned.replace(/\/api$/i, "")
 }
 
-// Generic API client
-class ApiClient {
-  private baseURL: string
-  private token: string | null = null
+export const API_BASE_URL = normalizeBaseUrl(process.env.NEXT_PUBLIC_API_URL)
 
-  constructor(baseURL: string) {
-    this.baseURL = baseURL
-    // Load token from localStorage if available
-    if (typeof window !== "undefined") {
-      this.token = localStorage.getItem("auth_token")
-    }
-  }
+export function buildApiUrl(path: string): string {
+  if (!path) return API_BASE_URL
+  const clean = String(path).trim().replace(/^\/+(https?:\/\/)/i, "$1")
+  if (/^https?:\/\//i.test(clean)) return clean
+  const normalizedPath = clean.startsWith("/") ? clean : `/${clean}`
+  return `${API_BASE_URL}${normalizedPath}`
+}
 
-  setToken(token: string) {
-    this.token = token
-    if (typeof window !== "undefined") {
-      localStorage.setItem("auth_token", token)
-    }
-  }
-
-  clearToken() {
-    this.token = null
-    if (typeof window !== "undefined") {
-      localStorage.removeItem("auth_token")
-    }
-  }
-
-  private async request<T>(endpoint: string, options: RequestInit = {}): Promise<T> {
-    const url = `${this.baseURL}${endpoint}`
-
-    const headers: Record<string, string> = {
-      "Content-Type": "application/json",
-      ...(options.headers as Record<string, string>),
-    }
-
-    if (this.token) {
-      headers["Authorization"] = `Bearer ${this.token}`
-    }
-
-    try {
-      const response = await fetch(url, {
-        ...options,
-        headers,
-      })
-
-      if (!response.ok) {
-        throw new Error(`API Error: ${response.status} ${response.statusText}`)
-      }
-
-      const data = await response.json()
-      return data
-    } catch (error) {
-      console.error(`API request failed for ${endpoint}:`, error)
-      throw error
-    }
-  }
-
-  async get<T>(endpoint: string): Promise<T> {
-    return this.request<T>(endpoint, { method: "GET" })
-  }
-
-  async post<T>(endpoint: string, data?: any): Promise<T> {
-    return this.request<T>(endpoint, {
-      method: "POST",
-      body: data ? JSON.stringify(data) : undefined,
-    })
-  }
-
-  async put<T>(endpoint: string, data?: any): Promise<T> {
-    return this.request<T>(endpoint, {
-      method: "PUT",
-      body: data ? JSON.stringify(data) : undefined,
-    })
-  }
-
-  async patch<T>(endpoint: string, data?: any): Promise<T> {
-    return this.request<T>(endpoint, {
-      method: "PATCH",
-      body: data ? JSON.stringify(data) : undefined,
-    })
-  }
-
-  async delete<T>(endpoint: string): Promise<T> {
-    return this.request<T>(endpoint, { method: "DELETE" })
+export function getToken(): string | null {
+  if (typeof window === "undefined") return null
+  try {
+    return localStorage.getItem(TOKEN_KEY)
+  } catch {
+    return null
   }
 }
 
-export const apiClient = new ApiClient(API_BASE_URL)
+export function setToken(token: string): void {
+  if (typeof window === "undefined") return
+  try {
+    localStorage.setItem(TOKEN_KEY, token)
+    // Remove legacy duplicate key if present
+    localStorage.removeItem("token")
+  } catch {}
+}
 
-// API response types
-export interface ApiResponse<T> {
-  success: boolean
-  data: T
+export function clearToken(): void {
+  if (typeof window === "undefined") return
+  try {
+    localStorage.removeItem(TOKEN_KEY)
+    localStorage.removeItem("token")
+  } catch {}
+}
+
+export function getAuthHeaders(token?: string | null): Record<string, string> {
+  const t = token === undefined ? getToken() : token
+  if (!t) return {}
+  return { Authorization: t.toLowerCase().startsWith("bearer ") ? t : `Bearer ${t}` }
+}
+
+// Standardized API response envelope (backward-compatible with legacy `{ code, message, data }`)
+export interface ApiResponse<T = any> {
+  success?: boolean
+  code?: number
   message?: string
+  data: T
   error?: string
 }
 
@@ -142,30 +72,173 @@ export interface PaginatedResponse<T> {
   }
 }
 
-// Error handling utility
 export class ApiError extends Error {
   constructor(
     message: string,
     public status?: number,
-    public code?: string,
+    public code?: number | string,
+    public body?: any,
   ) {
     super(message)
     this.name = "ApiError"
   }
 }
 
+export interface ApiFetchOptions extends Omit<RequestInit, "headers"> {
+  headers?: Record<string, string>
+  /** Set to false to omit Authorization header even if a token exists */
+  auth?: boolean
+  /** Optional explicit token override */
+  token?: string | null
+  /** Optional timeout in ms */
+  timeoutMs?: number
+}
+
+/**
+ * Raw Response variant of apiFetch for callers that need status codes or custom body handling.
+ */
+export async function apiFetchResponse(path: string, options: ApiFetchOptions = {}): Promise<Response> {
+  const { auth = true, token, timeoutMs, headers: customHeaders, body, signal, ...rest } = options
+  const url = buildApiUrl(path)
+
+  const isFormData = typeof FormData !== "undefined" && body instanceof FormData
+  const headers: Record<string, string> = {
+    Accept: "application/json",
+    ...(body && !isFormData && !customHeaders?.["Content-Type"] ? { "Content-Type": "application/json" } : {}),
+    ...(auth ? getAuthHeaders(token) : {}),
+    ...customHeaders,
+  }
+
+  let controller: AbortController | undefined
+  let timeoutId: ReturnType<typeof setTimeout> | undefined
+  let effectiveSignal = signal
+  if (timeoutMs && !signal) {
+    controller = new AbortController()
+    effectiveSignal = controller.signal
+    timeoutId = setTimeout(() => controller?.abort(), timeoutMs)
+  }
+
+  try {
+    return await fetch(url, {
+      ...rest,
+      body,
+      headers,
+      signal: effectiveSignal,
+    })
+  } finally {
+    if (timeoutId) clearTimeout(timeoutId)
+  }
+}
+
+/**
+ * Centralized fetch wrapper: normalizes base URL, attaches `Authorization: Bearer <token>`,
+ * parses JSON safely, and throws ApiError on non-OK HTTP responses.
+ */
+export async function apiFetch<T = any>(path: string, options: ApiFetchOptions = {}): Promise<T> {
+  const res = await apiFetchResponse(path, options)
+  const text = await res.text().catch(() => "")
+  let parsed: any = null
+  if (text) {
+    try {
+      parsed = JSON.parse(text)
+    } catch {
+      parsed = text
+    }
+  }
+
+  if (!res.ok) {
+    const message =
+      (parsed && typeof parsed === "object" && (parsed.message || parsed.error)) ||
+      (typeof parsed === "string" && parsed) ||
+      `HTTP ${res.status} ${res.statusText}`
+    throw new ApiError(message, res.status, parsed?.code, parsed)
+  }
+
+  return parsed as T
+}
+
+// API endpoints
+export const API_ENDPOINTS = {
+  // Auth endpoints
+  LOGIN: "/api/User/auth/login",
+  LOGIN_OAUTH: "/api/User/auth/login-oauth",
+  DEV_LOGIN: "/api/User/auth/dev-login",
+  LOGOUT: "/api/User/auth/logout",
+  GET_USER_DATA: "/api/User/auth/get-user-data",
+  EDIT_USER_DATA: "/api/User/auth/edit-user-data",
+  FILL_USER_DATA: "/api/User/auth/fill-user-data",
+  CHECK_PHONE_STATUS: "/api/User/auth/check-phone-status",
+
+  // Explore endpoints
+  CANTEENS: "/api/explore/canteens",
+  CANTEEN_DETAILS: (id: string | number) => `/api/explore/canteen/details/${id}`,
+  CANTEEN_CATEGORIES: (id: string | number) => `/api/explore/canteen/categories/${id}`,
+  ITEMS: "/api/explore/items",
+  ITEM: "/api/explore/item",
+  CATEGORIES: "/api/explore/categories",
+  ITEMS_BY_CATEGORY: (category: string) => `/api/explore/get/items-by-category/${encodeURIComponent(category)}`,
+
+  // Cart endpoints
+  CART_GET: "/api/User/cart/getCartItems",
+  CART_ADD: "/api/User/cart/addToCart",
+  CART_UPDATE: "/api/User/cart/updateCart",
+  CART_REMOVE: "/api/User/cart/removeItemCart",
+  CART_CLEAR: "/api/User/cart/clearCart",
+
+  // Order endpoints
+  ORDERS: "/api/User/order/getOrders",
+  ORDER_DETAILS: (id: string | number) => `/api/User/order/details/${encodeURIComponent(String(id))}`,
+  PLACE_ORDER: "/api/User/order/placeOrder",
+}
+
+// Generic API client class (uses the same helpers under the hood)
+class ApiClient {
+  setToken(token: string) {
+    setToken(token)
+  }
+
+  clearToken() {
+    clearToken()
+  }
+
+  async get<T>(endpoint: string, options?: ApiFetchOptions): Promise<T> {
+    return apiFetch<T>(endpoint, { ...options, method: "GET" })
+  }
+
+  async post<T>(endpoint: string, data?: any, options?: ApiFetchOptions): Promise<T> {
+    return apiFetch<T>(endpoint, {
+      ...options,
+      method: "POST",
+      body: data !== undefined ? JSON.stringify(data) : undefined,
+    })
+  }
+
+  async put<T>(endpoint: string, data?: any, options?: ApiFetchOptions): Promise<T> {
+    return apiFetch<T>(endpoint, {
+      ...options,
+      method: "PUT",
+      body: data !== undefined ? JSON.stringify(data) : undefined,
+    })
+  }
+
+  async patch<T>(endpoint: string, data?: any, options?: ApiFetchOptions): Promise<T> {
+    return apiFetch<T>(endpoint, {
+      ...options,
+      method: "PATCH",
+      body: data !== undefined ? JSON.stringify(data) : undefined,
+    })
+  }
+
+  async delete<T>(endpoint: string, options?: ApiFetchOptions): Promise<T> {
+    return apiFetch<T>(endpoint, { ...options, method: "DELETE" })
+  }
+}
+
+export const apiClient = new ApiClient()
+
 export const handleApiError = (error: any): ApiError => {
   if (error instanceof ApiError) {
     return error
   }
-
-  if (error.response) {
-    return new ApiError(
-      error.response.data?.message || "API request failed",
-      error.response.status,
-      error.response.data?.code,
-    )
-  }
-
-  return new ApiError(error.message || "Unknown error occurred")
+  return new ApiError(error?.message || "Unknown error occurred")
 }

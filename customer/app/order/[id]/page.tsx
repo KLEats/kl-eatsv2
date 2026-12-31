@@ -14,6 +14,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } f
 import { useToast } from "@/hooks/use-toast"
 import BottomNavigation from "@/components/bottom-navigation"
 import { CANTEEN_NAMES, formatOrderDateTime } from "@/lib/utils"
+import { apiFetchResponse, API_BASE_URL, API_ENDPOINTS, getToken } from "@/lib/api"
 
 type OrderItem = {
   id: number | string
@@ -62,7 +63,7 @@ export default function OrderDetailsPage() {
   const [error, setError] = useState<string | null>(null)
   const [isReceiptOpen, setIsReceiptOpen] = useState(false)
 
-  const baseUrl = useMemo(() => (process.env.NEXT_PUBLIC_API_URL || "").replace(/\/$/, ""), [])
+  const baseUrl = API_BASE_URL
 
   useEffect(() => {
     let mounted = true
@@ -71,28 +72,19 @@ export default function OrderDetailsPage() {
       setLoading(true)
       setError(null)
       try {
-        const token =
-          typeof window !== "undefined"
-            ? localStorage.getItem("auth_token") || localStorage.getItem("token")
-            : null
-
-        if (!token) {
+        if (!getToken()) {
           router.push(`/login?returnTo=/order/${encodeURIComponent(orderId)}`)
           return
         }
 
-        const res = await fetch(`${baseUrl}/api/User/order/details/${encodeURIComponent(orderId)}`, {
+        const res = await apiFetchResponse(API_ENDPOINTS.ORDER_DETAILS(orderId), {
           method: "GET",
-          headers: {
-            Authorization: token,
-          },
           cache: "no-store",
         })
 
         if (!res.ok) {
           // Fallback: query /getOrders and find by id
-          const fallbackRes = await fetch(`${baseUrl}/api/User/order/getOrders?requestOffset=0`, {
-            headers: { Authorization: token },
+          const fallbackRes = await apiFetchResponse(`${API_ENDPOINTS.ORDERS}?requestOffset=0`, {
             cache: "no-store",
           })
           if (fallbackRes.ok) {

@@ -273,6 +273,8 @@ async function getProfile(req, res) {
   }
 }
 
+const { sendSuccess, sendError } = require("../../utils/apiResponse");
+
 async function loginWithOauth(req, res) {
 
   let conn;
@@ -398,19 +400,17 @@ async function loginWithOauth(req, res) {
     //   maxAge: 7 * 24 * 60 * 60 * 1000, // 7 days
     // });
 
-    res.status(200).json({
-      message: "Login successful",
-      user: {
-        userId,
-        name,
-        email,
-      },
-      token
-    });
+    return sendSuccess(
+      res,
+      { user: { userId, name, email }, token },
+      "Login successful",
+      200,
+      { user: { userId, name, email }, token }
+    );
 
   } catch (err) {
     console.error("Error in loginWithOauth:", err);
-    return res.status(500).json({ error: "Internal server error" });
+    return sendError(res, "Internal server error", 500, -1);
   } finally {
     if(conn) conn.release();
   }
@@ -447,18 +447,16 @@ async function devLogin(req, res) {
       expiresIn: "7d",
     });
 
-    return res.status(200).json({
-      message: "Login successful",
-      user: {
-        userId,
-        name,
-        email,
-      },
-      token
-    });
+    return sendSuccess(
+      res,
+      { user: { userId, name, email }, token },
+      "Login successful",
+      200,
+      { user: { userId, name, email }, token }
+    );
   } catch (err) {
     console.error("Error in devLogin:", err);
-    return res.status(500).json({ error: "Internal server error" });
+    return sendError(res, "Internal server error", 500, -1);
   } finally {
     if (conn) conn.release();
   }

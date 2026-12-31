@@ -1,9 +1,9 @@
 // Simple canteen vendor auth API helper
+import { apiFetch, getToken, storeToken, clearToken } from './client';
+
+export { getToken, storeToken, clearToken };
 
 export async function loginRequest(credentials = {}) {
-  const base = (import.meta.env.VITE_API_URL || '').replace(/\/$/, '');
-  const url = `${base}/api/Canteen/auth/login`;
-
   const loginId = credentials.CanteenId || credentials.username || credentials.identifier || '';
   const loginPass = credentials.Password || credentials.password || '';
 
@@ -16,34 +16,19 @@ export async function loginRequest(credentials = {}) {
   };
 
   try {
-    const res = await fetch(url, {
+    const data = await apiFetch('/api/Canteen/auth/login', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      auth: false,
       body: JSON.stringify(payload)
     });
-    const text = await res.text();
-    let data;
-    try { data = text ? JSON.parse(text) : {}; } catch (e) { throw new Error('Invalid JSON response: ' + text); }
-    if (!res.ok || data.code !== 1) {
-      throw new Error(data?.message || `Login failed (status ${res.status})`);
+    if (!data || data.code !== 1) {
+      throw new Error(data?.message || 'Login failed');
     }
-    return data; // { code: 1, message, token }
+    return data; // { success, code: 1, message, token }
   } catch (err) {
     console.error('Canteen login request failed', err);
     throw err;
   }
-}
-
-export function storeToken(token) {
-  localStorage.setItem('authToken', token);
-}
-
-export function getToken() {
-  return localStorage.getItem('authToken');
-}
-
-export function clearToken() {
-  localStorage.removeItem('authToken');
 }
 
 export function getCanteenIdFromToken() {

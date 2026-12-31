@@ -15,6 +15,7 @@ import { motion } from "framer-motion"
 import PageHeader from "@/components/page-header"
 import SearchBar from "@/components/search-bar"
 import { isOpenNow, formatOperatingHours } from "@/lib/utils"
+import { apiFetch, API_BASE_URL, API_ENDPOINTS } from "@/lib/api"
 
 type ApiCanteen = {
   canteenId: number
@@ -45,10 +46,7 @@ export default function CanteensPage() {
       setLoading(true)
       setError(null)
       try {
-        const base = process.env.NEXT_PUBLIC_API_URL?.replace(/\/$/, "") || ""
-        const res = await fetch(`${base}/api/explore/canteens`, { cache: "no-store" })
-        if (!res.ok) throw new Error(`HTTP ${res.status}`)
-        const json: ApiResponse = await res.json()
+        const json: ApiResponse = await apiFetch(API_ENDPOINTS.CANTEENS, { auth: false, cache: "no-store" })
         if (json.code !== 1 || !Array.isArray(json.data)) throw new Error(json.message || "Failed to fetch")
         if (mounted) setData(json.data)
       } catch (e: any) {
@@ -64,7 +62,7 @@ export default function CanteensPage() {
     }
   }, [])
 
-  const baseUrl = (process.env.NEXT_PUBLIC_API_URL || "").replace(/\/$/, "")
+  const baseUrl = API_BASE_URL
 
   const filteredCanteens = useMemo(() => {
     const q = searchQuery.trim().toLowerCase()
